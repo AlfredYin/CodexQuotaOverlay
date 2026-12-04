@@ -1,0 +1,308 @@
+#include "overlay.h"
+#include "quotarow.h"
+#include "ui_overlay.h"
+#include "viewmodels/quotaviewmodel.h"
+
+#include <QApplication>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QScreen>
+#include <QSignalBlocker>
+#include <QWindow>
+
+namespace {
+enum class Glyph { Down, Up, Refresh, Monitor, Resize };
+
+QIcon glyphIcon(Glyph glyph)
+{
+    QPixmap pixmap(36, 36);
+    pixmap.setDevicePixelRatio(2);
+    pixmap.fill(Qt::transparent);
+    QPainter p(&pixmap);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(glyph == Glyph::Monitor ? QColor("#78d8b1") : QColor("#c5c6c9"),
+                  1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    if (glyph == Glyph::Down || glyph == Glyph::Up) {
+        const int y = glyph == Glyph::Down ? 7 : 11;
+        const QPointF arrow[] = {{5, qreal(y)}, {9, qreal(18 - y)}, {13, qreal(y)}};
+        p.drawPolyline(arrow, 3);
+    } else if (glyph == Glyph::Refresh) {
+        p.drawArc(QRectF(3.4, 3.4, 11.2, 11.2), 42 * 16, 263 * 16);
+        const QPointF arrow[] = {{14.7, 3.4}, {14.7, 7}, {11, 7}};
+        p.drawPolyline(arrow, 3);
+    } else if (glyph == Glyph::Resize) {
+        p.drawLine(QPointF(5, 14), QPointF(14, 5));
+        p.drawLine(QPointF(10, 14), QPointF(14, 10));
+    } else {
+        p.drawRoundedRect(QRectF(2.6, 2.6, 12.8, 12.8), 3, 3);
+        const QPointF line[] = {{4.6, 10}, {7.2, 7.8}, {9.7, 10.5}, {13.4, 6.5}};
+        p.drawPolyline(line, 4);
+    }
+    return QIcon(pixmap);
+}
+}
+
+Overlay::Overlay(QuotaViewModel &viewModel)
+    : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint),
+      m_ui(std::make_unique<Ui::Overlay>()),
+      m_viewModel(viewModel)
+{
+    m_ui->setupUi(this);
+    setAttribute(Qt::WA_TranslucentBackground);
+    m_ui->titleBar->installEventFilter(this);
+    m_ui->mark->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_ui->title->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_ui->mark->setPixmap(glyphIcon(Glyph::Monitor).pixmap(QSize(18, 18), devicePixelRatioF()));
+    m_ui->refresh->setIcon(glyphIcon(Glyph::Refresh));
+    m_ui->grip->setPixmap(glyphIcon(Glyph::Resize).pixmap(QSize(15, 15), devicePixelRatioF()));
+    m_ui->grip->installEventFilter(this);
+    initTray();
+
+    connect(m_ui->fold, &QPushButton::clicked, this, [this] {
+        m_expanded = !m_expanded;
+        updateExpandedView();
+        updateQuotaView();
+        fitCard();
+        keepOnScreen();
+        m_saveGeometryTimer.start();
+    });
+    connect(m_ui->poolPicker, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
+        m_viewModel.selectPool(m_ui->poolPicker->currentData().toString());
+    });
+    connect(m_ui->refresh, &QPushButton::clicked, &viewModel, &QuotaViewModel::refresh);
+    connect(m_ui->signIn, &QPushButton::clicked, &viewModel, &QuotaViewModel::signIn);
+    connect(&viewModel, &QuotaViewModel::stateChanged, this, &Overlay::updateQuotaView);
+    connect(&viewModel, &QuotaViewModel::countdownsChanged, this, &Overlay::updateCountdowns);
+
+    m_saveGeometryTimer.setSingleShot(true);
+    m_saveGeometryTimer.setInterval(300);
+    connect(&m_saveGeometryTimer, &QTimer::timeout, this, &Overlay::saveWindowPlacement);
+    connect(qApp, &QGuiApplication::screenRemoved, this, [this] {
+        QTimer::singleShot(0, this, &Overlay::keepOnScreen);
+    });
+    restoreWindowPlacement();
+}
+
+Overlay::~Overlay()
+{
+    saveWindowPlacement();
+}
+
+void Overlay::initTray()
+{
+    auto *menu = new QMenu(this);
+    menu->addAction("显示悬浮窗", this, [this] { show(); raise(); });
+    const bool hasTray = QSystemTrayIcon::isSystemTrayAvailable();
+    if (hasTray)
+        menu->addAction("隐藏到托盘", this, &QWidget::hide);
+    menu->addAction("刷新额度", &m_viewModel, &QuotaViewModel::refresh);
+    menu->addAction("切换透明度", this, [this] {
+        setWindowOpacity(windowOpacity() > 0.9 ? 0.82 : 1.0);
+        m_settings.setValue("opacity", windowOpacity());
+    });
+    menu->addSeparator();
+    menu->addAction("退出", qApp, &QApplication::quit);
+
+    const auto icon = glyphIcon(Glyph::Monitor);
+    setWindowIcon(icon);
+    m_tray.setIcon(icon);
+    m_tray.setToolTip("Codex 用量");
+    m_tray.setContextMenu(menu);
+    if (hasTray)
+        m_tray.show();
+    setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(this, &QWidget::customContextMenuRequested, this, [this, menu](const QPoint &position) {
+        menu->popup(mapToGlobal(position));
+    });
+    connect(&m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
+        if (reason == QSystemTrayIcon::Trigger)
+            isVisible() ? hide() : show();
+    });
+}
+
+void Overlay::restoreWindowPlacement()
+{
+    m_preferredWidth = qMax(MinWidth, m_settings.value("windowWidth", 328).toInt());
+    m_compactHeight = qMax(0, m_settings.value("compactHeight", 0).toInt());
+    m_expandedHeight = qMax(0, m_settings.value("expandedHeight", 0).toInt());
+    m_expanded = m_settings.value("expanded", false).toBool();
+    updateExpandedView();
+    setWindowOpacity(m_settings.value("opacity", 1.0).toDouble());
+    updateQuotaView();
+    fitCard();
+    const auto available = QGuiApplication::primaryScreen()->availableGeometry();
+    const auto position = m_settings.value("position",
+        QPoint(available.right() - width() - 18, available.top() + 24)).toPoint();
+    move(position);
+    fitCard();
+    keepOnScreen();
+    m_placementReady = true;
+}
+
+void Overlay::moveEvent(QMoveEvent *event)
+{
+    QWidget::moveEvent(event);
+    if (m_placementReady)
+        m_saveGeometryTimer.start();
+}
+
+bool Overlay::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_ui->titleBar && event->type() == QEvent::MouseButtonPress
+        && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton && windowHandle()) {
+        if (windowHandle()->startSystemMove())
+            return true;
+    }
+    if (watched == m_ui->grip) {
+        if (event->type() == QEvent::MouseButtonPress) {
+            const auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                m_resizing = true;
+                m_dragStart = mouse->globalPosition().toPoint();
+                m_dragSize = size();
+                return true;
+            }
+        } else if (m_resizing && event->type() == QEvent::MouseMove) {
+            const auto *mouse = static_cast<QMouseEvent *>(event);
+            const auto delta = mouse->globalPosition().toPoint() - m_dragStart;
+            const QSize requested(m_dragSize.width() + delta.x(), m_dragSize.height() + delta.y());
+            m_preferredWidth = qMax(MinWidth, requested.width());
+            auto &height = m_expanded ? m_expandedHeight : m_compactHeight;
+            height = qMax(0, requested.height());
+            fitCard();
+            m_preferredWidth = width();
+            height = this->height();
+            m_saveGeometryTimer.start();
+            return true;
+        } else if (m_resizing && event->type() == QEvent::MouseButtonRelease) {
+            if (static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
+                m_resizing = false;
+                saveWindowPlacement();
+                return true;
+            }
+        } else if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::Hide) {
+            m_resizing = false;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void Overlay::saveWindowPlacement()
+{
+    m_settings.setValue("position", pos());
+    m_settings.setValue("windowWidth", m_preferredWidth);
+    m_settings.setValue("compactHeight", m_compactHeight);
+    m_settings.setValue("expandedHeight", m_expandedHeight);
+    m_settings.setValue("expanded", m_expanded);
+    m_settings.sync();
+}
+
+void Overlay::keepOnScreen()
+{
+    auto *display = QGuiApplication::screenAt(pos());
+    if (!display)
+        display = QGuiApplication::screenAt(frameGeometry().center());
+    const auto available = (display ? display : QGuiApplication::primaryScreen())->availableGeometry();
+    const auto origin = display ? pos() : available.topLeft() + QPoint(24, 24);
+    move(qBound(available.left(), origin.x(), qMax(available.left(), available.right() + 1 - width())),
+         qBound(available.top(), origin.y(), qMax(available.top(), available.bottom() + 1 - height())));
+}
+
+void Overlay::fitCard()
+{
+    m_ui->cardLayout->invalidate();
+    m_ui->cardLayout->activate();
+    layout()->invalidate();
+    layout()->activate();
+    auto *display = QGuiApplication::screenAt(pos());
+    if (!display)
+        display = QGuiApplication::primaryScreen();
+    const int targetWidth = qBound(MinWidth, m_preferredWidth,
+                                   qMax(MinWidth, display->availableGeometry().width()));
+    const int contentHeight = qMax(layout()->minimumSize().height(),
+                                   layout()->totalHeightForWidth(targetWidth));
+    const int targetHeight = qBound(contentHeight, m_expanded ? m_expandedHeight : m_compactHeight,
+                                    qMax(contentHeight, display->availableGeometry().height()));
+    if (size() != QSize(targetWidth, targetHeight))
+        resize(targetWidth, targetHeight);
+}
+
+void Overlay::updateExpandedView()
+{
+    m_ui->fold->setIcon(glyphIcon(m_expanded ? Glyph::Up : Glyph::Down));
+    const QString label = m_expanded ? "收起详细信息" : "展开详细信息";
+    m_ui->fold->setToolTip(label);
+    m_ui->fold->setAccessibleName(label);
+    m_ui->detailPanel->setVisible(m_expanded);
+}
+
+void Overlay::updateQuotaView()
+{
+    const auto &state = m_viewModel.state();
+    updatePoolPicker(state);
+
+    bool layoutChanged = m_rows.size() != state.rows.size();
+    while (m_rows.size() > state.rows.size())
+        delete m_rows.takeLast();
+    for (qsizetype i = 0; i < state.rows.size(); ++i) {
+        if (i == m_rows.size()) {
+            auto *row = new QuotaRowWidget(m_ui->card);
+            m_ui->windowRows->addWidget(row);
+            m_rows.append(row);
+        }
+        layoutChanged = m_rows[i]->updateQuota(state.rows[i]) || layoutChanged;
+    }
+
+    const bool showPools = state.pools.size() > 1;
+    if (showPools == m_ui->poolPicker->isHidden()) {
+        m_ui->poolPicker->setVisible(showPools);
+        layoutChanged = m_expanded || layoutChanged;
+    }
+    if (m_ui->details->text() != state.details) {
+        m_ui->details->setText(state.details);
+        layoutChanged = m_expanded || layoutChanged;
+    }
+
+    const bool showStatus = !state.status.isEmpty() && (m_expanded || state.showStatusWhenCollapsed);
+    layoutChanged = state.showSignIn == m_ui->signIn->isHidden()
+        || showStatus == m_ui->status->isHidden() || layoutChanged;
+    if (m_ui->status->text() != state.status) {
+        m_ui->status->setText(state.status);
+        layoutChanged = showStatus || layoutChanged;
+    }
+    m_ui->status->setVisible(showStatus);
+    m_ui->signIn->setVisible(state.showSignIn);
+    m_ui->signIn->setEnabled(state.signInEnabled);
+    m_ui->refresh->setEnabled(state.refreshEnabled);
+    if (m_ui->lastRefresh->text() != state.lastRefresh)
+        m_ui->lastRefresh->setText(state.lastRefresh);
+    if (layoutChanged)
+        fitCard();
+}
+
+void Overlay::updatePoolPicker(const QuotaViewState &state)
+{
+    auto *picker = m_ui->poolPicker;
+    bool sameItems = picker->count() == state.pools.size();
+    for (int i = 0; sameItems && i < picker->count(); ++i) {
+        sameItems = picker->itemData(i).toString() == state.pools[i].id
+            && picker->itemText(i) == state.pools[i].title;
+    }
+    const QSignalBlocker blocker(picker);
+    if (!sameItems) {
+        picker->clear();
+        for (const auto &pool : state.pools)
+            picker->addItem(pool.title, pool.id);
+    }
+    const auto index = picker->findData(state.selectedPoolId);
+    if (picker->currentIndex() != index)
+        picker->setCurrentIndex(index);
+}
+
+void Overlay::updateCountdowns()
+{
+    const auto &rows = m_viewModel.state().rows;
+    for (qsizetype i = 0; i < m_rows.size(); ++i)
+        m_rows[i]->updateCountdown(rows[i].countdown);
+}

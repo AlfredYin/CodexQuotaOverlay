@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>Overlay</class>
+ <widget class="QWidget" name="Overlay">
+  <property name="windowTitle"><string>GPT Limit Monitor</string></property>
+  <property name="styleSheet">
+   <string notr="true">QWidget{color:#e9e9eb;font:9pt 'Microsoft YaHei UI';}
+QFrame#card{background:#202123;border:1px solid #414247;border-radius:16px;}
+QFrame#dividerTop,QFrame#dividerBottom{background:#3e4044;border:0;}
+QLabel#title{font:700 13pt 'Segoe UI';color:#f3f3f4;}
+QLabel[muted="true"]{color:#c0c1c5;}
+QLabel#metric{font-weight:600;}
+QPushButton,QComboBox{background:#2b2d30;border:1px solid #45474c;border-radius:5px;padding:3px 7px;}
+QPushButton[iconButton="true"]{background:transparent;border:1px solid transparent;padding:0;}
+QPushButton:hover,QPushButton[iconButton="true"]:hover{background:#333539;}
+QPushButton[iconButton="true"]:focus{border-color:#777981;}
+QProgressBar{border:0;background:#414347;border-radius:3px;}
+QMenu{background:#252628;border:1px solid #45474c;}
+QMenu::item:selected{background:#3a3c40;}</string>
+  </property>
+  <layout class="QVBoxLayout" name="outerLayout">
+   <property name="sizeConstraint"><enum>QLayout::SetNoConstraint</enum></property>
+   <property name="leftMargin"><number>0</number></property>
+   <property name="topMargin"><number>0</number></property>
+   <property name="rightMargin"><number>0</number></property>
+   <property name="bottomMargin"><number>0</number></property>
+   <item>
+    <widget class="QFrame" name="card">
+     <layout class="QVBoxLayout" name="cardLayout">
+      <property name="spacing"><number>7</number></property>
+      <property name="leftMargin"><number>13</number></property>
+      <property name="topMargin"><number>9</number></property>
+      <property name="rightMargin"><number>13</number></property>
+      <property name="bottomMargin"><number>9</number></property>
+      <item>
+       <widget class="QWidget" name="titleBar" native="true">
+        <property name="cursor"><cursorShape>SizeAllCursor</cursorShape></property>
+        <layout class="QHBoxLayout" name="headerLayout" stretch="0,1">
+         <property name="leftMargin"><number>0</number></property>
+         <property name="topMargin"><number>0</number></property>
+         <property name="rightMargin"><number>0</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item><widget class="QLabel" name="mark"/></item>
+         <item>
+          <widget class="QLabel" name="title">
+           <property name="text"><string>GPT Limit Monitor</string></property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
+       <widget class="QFrame" name="dividerTop">
+        <property name="minimumSize"><size><width>0</width><height>1</height></size></property>
+        <property name="maximumSize"><size><width>16777215</width><height>1</height></size></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QVBoxLayout" name="windowRows">
+        <property name="spacing"><number>7</number></property>
+       </layout>
+      </item>
+      <item>
+       <widget class="QFrame" name="dividerBottom">
+        <property name="minimumSize"><size><width>0</width><height>1</height></size></property>
+        <property name="maximumSize"><size><width>16777215</width><height>1</height></size></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QWidget" name="detailPanel" native="true">
+        <layout class="QVBoxLayout" name="detailLayout">
+         <property name="leftMargin"><number>0</number></property>
+         <property name="topMargin"><number>2</number></property>
+         <property name="rightMargin"><number>0</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item>
+          <widget class="QComboBox" name="poolPicker">
+           <property name="sizeAdjustPolicy"><enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum></property>
+           <property name="minimumContentsLength"><number>16</number></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="details">
+           <property name="muted" stdset="0"><bool>true</bool></property>
+           <property name="textFormat"><enum>Qt::PlainText</enum></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="status">
+        <property name="muted" stdset="0"><bool>true</bool></property>
+        <property name="wordWrap"><bool>true</bool></property>
+       </widget>
+      </item>
+      <item>
+       <spacer name="verticalSpacer">
+        <property name="orientation"><enum>Qt::Vertical</enum></property>
+        <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+       </spacer>
+      </item>
+      <item alignment="Qt::AlignLeft">
+       <widget class="QPushButton" name="signIn">
+        <property name="text"><string>用 ChatGPT 登录</string></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="buttonsLayout" stretch="1,0,0,0">
+        <property name="spacing"><number>4</number></property>
+        <item>
+         <widget class="QLabel" name="lastRefresh">
+          <property name="muted" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="refresh">
+          <property name="iconButton" stdset="0"><bool>true</bool></property>
+          <property name="minimumSize"><size><width>28</width><height>26</height></size></property>
+          <property name="maximumSize"><size><width>28</width><height>26</height></size></property>
+          <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+          <property name="toolTip"><string>立即刷新</string></property>
+          <property name="accessibleName"><string>立即刷新</string></property>
+          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="fold">
+          <property name="iconButton" stdset="0"><bool>true</bool></property>
+          <property name="minimumSize"><size><width>28</width><height>26</height></size></property>
+          <property name="maximumSize"><size><width>28</width><height>26</height></size></property>
+          <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="grip">
+          <property name="minimumSize"><size><width>15</width><height>20</height></size></property>
+          <property name="maximumSize"><size><width>15</width><height>20</height></size></property>
+          <property name="cursor"><cursorShape>SizeFDiagCursor</cursorShape></property>
+          <property name="toolTip"><string>拖动调整窗口大小</string></property>
+          <property name="accessibleName"><string>调整窗口大小</string></property>
+          <property name="alignment"><set>Qt::AlignBottom|Qt::AlignRight</set></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

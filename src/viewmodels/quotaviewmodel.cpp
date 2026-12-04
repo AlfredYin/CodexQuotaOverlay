@@ -1,0 +1,282 @@
+#include "quotaviewmodel.h"
+#include "services/codexappserver.h"
+
+#include <QDesktopServices>
+#include <QStringList>
+
+#include <algorithm>
+#include <utility>
+
+namespace {
+QString poolTitle(const QuotaPool &pool)
+{
+    if (!pool.label.isEmpty())
+        return pool.label;
+    return pool.id == "codex" ? QStringLiteral("Codex") : pool.id;
+}
+
+QString windowTitle(int minutes)
+{
+    if (minutes == 300)
+        return QStringLiteral("5 小时额度");
+    if (minutes == 10080)
+        return QStringLiteral("每周额度");
+    return minutes > 0 ? QStringLiteral("%1 分钟额度").arg(minutes) : QStringLiteral("额度窗口");
+}
+}
+
+QuotaViewModel::QuotaViewModel(CodexAppServer &server, QObject *parent)
+    : QObject(parent), m_server(server)
+{
+    connect(&server, &CodexAppServer::activityChanged, this, &QuotaViewModel::publishState);
+    connect(&server, &CodexAppServer::connecting, this, [this] { setStatus("正在连接 Codex"); });
+    connect(&server, &CodexAppServer::accountRead, this, &QuotaViewModel::onAccountRead);
+    connect(&server, &CodexAppServer::quotaRead, this, &QuotaViewModel::onQuotaRead);
+    connect(&server, &CodexAppServer::loginStarted, this, &QuotaViewModel::onLoginStarted);
+    connect(&server, &CodexAppServer::accountChanged, this, &QuotaViewModel::onAccountChanged);
+    connect(&server, &CodexAppServer::quotaChanged, this, [this] {
+        if (m_chatgptAccount)
+            m_nextPoll = QDateTime::currentSecsSinceEpoch() + 2;
+    });
+    connect(&server, &CodexAppServer::requestFailed, this, [this](const QString &reason) {
+        m_loginPending = false;
+        recordFailure(reason);
+    });
+    connect(&server, &CodexAppServer::disconnected, this, &QuotaViewModel::onDisconnected);
+    connect(&m_timer, &QTimer::timeout, this, &QuotaViewModel::tick);
+    m_timer.start(1000);
+    refreshPresentation();
+    publishState();
+}
+
+const QuotaViewState &QuotaViewModel::state() const
+{
+    return m_state;
+}
+
+void QuotaViewModel::refresh()
+{
+    if (!m_loginPending)
+        m_server.refreshAccount();
+}
+
+void QuotaViewModel::signIn()
+{
+    if (m_loginPending || m_chatgptAccount || !m_server.isRunning() || m_server.isBusy())
+        return;
+
+    m_loginPending = true;
+    setStatus("正在打开官方登录");
+    m_server.startLogin();
+}
+
+void QuotaViewModel::selectPool(const QString &id)
+{
+    if (id == m_state.selectedPoolId)
+        return;
+
+    m_state.selectedPoolId = id;
+    refreshPresentation();
+    publishState();
+}
+
+void QuotaViewModel::onAccountRead(const CodexAccount &account)
+{
+    m_chatgptAccount = account.isChatGpt;
+    const bool accountChanged = !m_chatgptAccount || account.email != m_accountEmail
+        || account.plan != m_accountPlan;
+    m_accountEmail = account.email;
+    m_accountPlan = account.plan;
+    if (accountChanged && m_updated.isValid())
+        clearSnapshot();
+    if (m_chatgptAccount) {
+        m_server.readQuota();
+    } else {
+        m_nextPoll = QDateTime::currentSecsSinceEpoch() + 60;
+        setStatus(account.signedIn ? "当前登录方式不提供订阅额度" : "请用 ChatGPT 登录");
+    }
+}
+
+void QuotaViewModel::onQuotaRead(const QList<QuotaPool> &pools, std::optional<qint64> resets)
+{
+    m_failures = 0;
+    m_pools = pools;
+    m_resets = resets;
+    m_updated = QDateTime::currentDateTime();
+    m_nextPoll = m_updated.toSecsSinceEpoch() + 60;
+    refreshPresentation();
+    if (m_pools.isEmpty())
+        setStatus("官方暂未返回额度窗口");
+    else
+        setStatus("官方查询", true);
+}
+
+void QuotaViewModel::onLoginStarted(const QUrl &url)
+{
+    const auto host = url.host();
+    const bool official = host == "chatgpt.com" || host.endsWith(".chatgpt.com")
+        || host == "openai.com" || host.endsWith(".openai.com");
+    if (url.scheme() != "https" || !official || !url.userInfo().isEmpty()
+        || !QDesktopServices::openUrl(url)) {
+        m_loginPending = false;
+        setStatus("无法打开官方登录页");
+        return;
+    }
+    m_loginUntil = QDateTime::currentSecsSinceEpoch() + 300;
+    setStatus("请在浏览器完成登录");
+}
+
+void QuotaViewModel::onAccountChanged(bool loginCompleted)
+{
+    if (loginCompleted)
+        m_loginPending = false;
+    clearSnapshot();
+    if (!m_server.isBusy() && !m_loginPending)
+        refresh();
+    else
+        m_nextPoll = QDateTime::currentSecsSinceEpoch();
+}
+
+void QuotaViewModel::onDisconnected(const QString &reason)
+{
+    m_loginPending = false;
+    m_chatgptAccount = false;
+    if (m_accountEmail.isEmpty())
+        clearSnapshot();
+    recordFailure(reason);
+}
+
+void QuotaViewModel::recordFailure(const QString &reason)
+{
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    if (m_nextPoll <= now || m_failures == 0) {
+        m_failures = qMin(m_failures + 1, 5);
+        m_nextPoll = now + qMin(15 * (1 << (m_failures - 1)), 300);
+    }
+    setStatus(m_updated.isValid() ? reason + " · 上次查询，仅供参考" : reason);
+}
+
+void QuotaViewModel::clearSnapshot()
+{
+    m_pools.clear();
+    m_resets.reset();
+    m_updated = {};
+    refreshPresentation();
+    publishState();
+}
+
+void QuotaViewModel::tick()
+{
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    if (m_loginPending && !m_server.isBusy() && now >= m_loginUntil) {
+        m_loginPending = false;
+        refresh();
+    }
+    if (m_updated.isValid() && !m_server.isBusy() && !m_loginPending && m_failures == 0) {
+        const auto fetched = m_updated.toSecsSinceEpoch();
+        for (const auto &pool : std::as_const(m_pools)) {
+            for (const auto &window : pool.windows) {
+                if (window.resetAt && *window.resetAt > fetched && *window.resetAt <= now)
+                    m_nextPoll = now;
+            }
+        }
+    }
+    if (m_nextPoll && now >= m_nextPoll && !m_server.isBusy() && !m_loginPending) {
+        m_nextPoll = 0;
+        refresh();
+    }
+    if (updateCountdowns(now))
+        emit countdownsChanged();
+}
+
+const QuotaPool *QuotaViewModel::selectedPool() const
+{
+    const auto it = std::find_if(m_pools.cbegin(), m_pools.cend(), [this](const QuotaPool &pool) {
+        return pool.id == m_state.selectedPoolId;
+    });
+    return it == m_pools.cend() ? nullptr : &*it;
+}
+
+void QuotaViewModel::refreshPresentation()
+{
+    m_state.pools.clear();
+    for (const auto &pool : std::as_const(m_pools))
+        m_state.pools.append(QuotaPoolOption{pool.id, poolTitle(pool).left(60)});
+
+    const auto *pool = selectedPool();
+    if (!pool && !m_pools.isEmpty())
+        pool = &std::as_const(m_pools).front();
+    m_state.selectedPoolId = pool ? pool->id : QString{};
+
+    m_state.rows.clear();
+    if ((!pool || pool->windows.isEmpty()) && !m_updated.isValid()) {
+        for (const auto minutes : {300, 10080}) {
+            m_state.rows.append(QuotaRowState{
+                windowTitle(minutes), "—", 0, "#9b9da2", {}
+            });
+        }
+    }
+
+    QStringList details;
+    if (m_chatgptAccount && !m_accountPlan.isEmpty() && m_accountPlan != "unknown") {
+        auto plan = m_accountPlan;
+        plan.replace('_', ' ');
+        plan[0] = plan[0].toUpper();
+        details.append(QStringLiteral("套餐：%1").arg(plan.left(60)));
+    }
+    if (pool) {
+        details.append(QStringLiteral("额度池：%1").arg(poolTitle(*pool).left(60)));
+        for (const auto &entry : pool->windows) {
+            const auto title = windowTitle(entry.minutes);
+            const auto percent = QString::number(entry.remaining, 'g', 4) + QStringLiteral("%");
+            m_state.rows.append(QuotaRowState{
+                title, percent, qRound(entry.remaining * 10), quotaColor(entry.remaining), {}
+            });
+            const auto reset = entry.resetAt
+                ? QDateTime::fromSecsSinceEpoch(*entry.resetAt).toString("MM-dd HH:mm")
+                : QStringLiteral("未提供");
+            details.append(QStringLiteral("%1：已用 %2% · 重置 %3")
+                .arg(title, QString::number(100 - entry.remaining, 'g', 4), reset));
+        }
+        if (!pool->credits.isEmpty())
+            details.append(QStringLiteral("额外 credits：%1").arg(pool->credits.left(40)));
+    }
+    if (m_resets)
+        details.append(QStringLiteral("可用重置次数：%1").arg(*m_resets));
+    details.append(QStringLiteral("来源：Codex 官方用量"));
+    m_state.details = details.join('\n');
+    updateCountdowns(QDateTime::currentSecsSinceEpoch());
+}
+
+bool QuotaViewModel::updateCountdowns(qint64 now)
+{
+    bool changed = false;
+    const auto *pool = selectedPool();
+    for (qsizetype i = 0; i < m_state.rows.size(); ++i) {
+        const auto resetAt = pool && i < pool->windows.size() ? pool->windows[i].resetAt : std::nullopt;
+        auto &row = m_state.rows[i];
+        const auto text = resetDescription(resetAt, now);
+        if (row.countdown != text) {
+            row.countdown = text;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+void QuotaViewModel::setStatus(const QString &message, bool onlyWhenExpanded)
+{
+    m_state.status = message;
+    m_state.showStatusWhenCollapsed = !onlyWhenExpanded;
+    publishState();
+}
+
+void QuotaViewModel::publishState()
+{
+    m_state.refreshEnabled = !m_loginPending;
+    m_state.showSignIn = m_server.isRunning() && !m_chatgptAccount;
+    m_state.signInEnabled = !m_server.isBusy() && !m_loginPending;
+    m_state.lastRefresh = QStringLiteral("最近刷新：%1")
+        .arg(m_updated.isValid() ? m_updated.toString("HH:mm:ss") : QStringLiteral("—"));
+    emit stateChanged();
+}

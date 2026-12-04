@@ -13,10 +13,11 @@ struct CodexAccount;
 struct QuotaRowState
 {
     QString title;
+    QString shortTitle;
     QString percent;
     int progress;
     QString color;
-    QString countdown;
+    QuotaResetDisplay reset;
 };
 
 struct QuotaPoolOption

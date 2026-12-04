@@ -17,7 +17,14 @@ struct QuotaPool {
     QString credits;
 };
 
+struct QuotaResetDisplay {
+    QString time;
+    QString countdown;
+    QString description;
+};
+
 QList<QuotaPool> parseQuota(const QJsonObject &result);
 std::optional<qint64> availableResets(const QJsonObject &result);
 QString quotaColor(double remaining);
+QuotaResetDisplay quotaResetDisplay(std::optional<qint64> resetAt, qint64 now);
 QString resetDescription(std::optional<qint64> resetAt, qint64 now);

@@ -83,26 +83,32 @@ QString quotaColor(double remaining)
     return QStringLiteral("#78D8B1");
 }
 
-QString resetDescription(std::optional<qint64> resetAt, qint64 now)
+QuotaResetDisplay quotaResetDisplay(std::optional<qint64> resetAt, qint64 now)
 {
-    if (!resetAt)
-        return QStringLiteral("重置时间：—");
-    const auto reset = QDateTime::fromSecsSinceEpoch(*resetAt);
+    const auto reset = resetAt ? QDateTime::fromSecsSinceEpoch(*resetAt) : QDateTime{};
     if (!reset.isValid())
-        return QStringLiteral("重置时间：—");
+        return {QStringLiteral("—"), QStringLiteral("—"), QStringLiteral("重置时间：—")};
 
     const auto date = reset.date();
-    const auto day = date == QDateTime::fromSecsSinceEpoch(now).date()
+    const bool today = date == QDateTime::fromSecsSinceEpoch(now).date();
+    const auto day = today
         ? QStringLiteral("今天")
         : QStringLiteral("%1 月 %2 日").arg(date.month()).arg(date.day());
-    const auto time = QStringLiteral("%1 %2 重置").arg(day, reset.toString("HH:mm"));
-    const auto remaining = *resetAt - now;
-    if (remaining <= 0)
-        return time + QStringLiteral(" · 等待更新");
+    const auto clock = reset.toString("HH:mm");
+    const auto time = today ? clock : reset.toString("M/d HH:mm");
+    const auto description = QStringLiteral("%1 %2 重置").arg(day, clock);
+    if (*resetAt <= now)
+        return {time, QStringLiteral("等待更新"), description + QStringLiteral(" · 等待更新")};
 
+    const auto remaining = *resetAt - now;
     const auto countdown = remaining >= 86400
         ? QStringLiteral("%1 天 %2 小时").arg(remaining / 86400).arg(remaining / 3600 % 24)
         : QStringLiteral("%1:%2:%3").arg(remaining / 3600, 2, 10, QChar('0'))
             .arg(remaining / 60 % 60, 2, 10, QChar('0')).arg(remaining % 60, 2, 10, QChar('0'));
-    return time + QStringLiteral(" · 距离重置 ") + countdown;
+    return {time, countdown, description + QStringLiteral(" · 距离重置 ") + countdown};
+}
+
+QString resetDescription(std::optional<qint64> resetAt, qint64 now)
+{
+    return quotaResetDisplay(resetAt, now).description;
 }

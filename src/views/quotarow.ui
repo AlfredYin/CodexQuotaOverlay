@@ -3,29 +3,86 @@
  <class>QuotaRow</class>
  <widget class="QWidget" name="QuotaRow">
   <layout class="QVBoxLayout" name="rowLayout">
-   <property name="spacing"><number>4</number></property>
+   <property name="spacing"><number>0</number></property>
    <property name="leftMargin"><number>0</number></property>
-   <property name="topMargin"><number>1</number></property>
+   <property name="topMargin"><number>0</number></property>
    <property name="rightMargin"><number>0</number></property>
-   <property name="bottomMargin"><number>1</number></property>
+   <property name="bottomMargin"><number>0</number></property>
    <item>
-    <layout class="QHBoxLayout" name="headingLayout" stretch="1,0">
-     <item><widget class="QLabel" name="metric"/></item>
-     <item><widget class="QLabel" name="value"/></item>
-    </layout>
-   </item>
-   <item>
-    <widget class="QProgressBar" name="progress">
-     <property name="minimumSize"><size><width>0</width><height>6</height></size></property>
-     <property name="maximumSize"><size><width>16777215</width><height>6</height></size></property>
-     <property name="maximum"><number>1000</number></property>
-     <property name="textVisible"><bool>false</bool></property>
+    <widget class="QWidget" name="compactRow" native="true">
+     <layout class="QHBoxLayout" name="compactLayout" stretch="0,1,0,0,0">
+      <property name="spacing"><number>4</number></property>
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+      <item><widget class="QLabel" name="compactMetric"/></item>
+      <item>
+       <widget class="QProgressBar" name="compactProgress">
+        <property name="minimumSize"><size><width>20</width><height>4</height></size></property>
+        <property name="maximumSize"><size><width>16777215</width><height>4</height></size></property>
+        <property name="maximum"><number>1000</number></property>
+        <property name="textVisible"><bool>false</bool></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="compactValue">
+        <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="compactResetTime">
+        <property name="muted" stdset="0"><bool>true</bool></property>
+        <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="compactCountdown">
+        <property name="muted" stdset="0"><bool>true</bool></property>
+        <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+       </widget>
+      </item>
+     </layout>
     </widget>
    </item>
    <item>
-    <widget class="QLabel" name="countdown">
-     <property name="muted" stdset="0"><bool>true</bool></property>
-     <property name="wordWrap"><bool>true</bool></property>
+    <widget class="QWidget" name="expandedRow" native="true">
+     <layout class="QVBoxLayout" name="expandedLayout">
+      <property name="spacing"><number>4</number></property>
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>1</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>1</number></property>
+      <item>
+       <layout class="QHBoxLayout" name="headingLayout" stretch="1,0">
+        <item><widget class="QLabel" name="metric"/></item>
+        <item><widget class="QLabel" name="value"/></item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QProgressBar" name="progress">
+        <property name="minimumSize"><size><width>0</width><height>6</height></size></property>
+        <property name="maximumSize"><size><width>16777215</width><height>6</height></size></property>
+        <property name="maximum"><number>1000</number></property>
+        <property name="textVisible"><bool>false</bool></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="resetLayout" stretch="1,0">
+        <item>
+         <widget class="QLabel" name="resetTime">
+          <property name="muted" stdset="0"><bool>true</bool></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="countdown">
+          <property name="muted" stdset="0"><bool>true</bool></property>
+          <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+     </layout>
     </widget>
    </item>
   </layout>

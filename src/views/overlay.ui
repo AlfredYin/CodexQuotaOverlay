@@ -9,12 +9,13 @@ QFrame#card{background:#202123;border:1px solid #414247;border-radius:16px;}
 QFrame#dividerTop,QFrame#dividerBottom{background:#3e4044;border:0;}
 QLabel#title{font:700 13pt 'Segoe UI';color:#f3f3f4;}
 QLabel[muted="true"]{color:#c0c1c5;}
-QLabel#metric{font-weight:600;}
+QLabel#metric,QLabel#compactMetric{font-weight:600;}
 QPushButton,QComboBox{background:#2b2d30;border:1px solid #45474c;border-radius:5px;padding:3px 7px;}
 QPushButton[iconButton="true"]{background:transparent;border:1px solid transparent;padding:0;}
 QPushButton:hover,QPushButton[iconButton="true"]:hover{background:#333539;}
 QPushButton[iconButton="true"]:focus{border-color:#777981;}
 QProgressBar{border:0;background:#414347;border-radius:3px;}
+QProgressBar#compactProgress{border-radius:2px;}
 QMenu{background:#252628;border:1px solid #45474c;}
 QMenu::item:selected{background:#3a3c40;}</string>
   </property>
@@ -35,7 +36,7 @@ QMenu::item:selected{background:#3a3c40;}</string>
       <item>
        <widget class="QWidget" name="titleBar" native="true">
         <property name="cursor"><cursorShape>SizeAllCursor</cursorShape></property>
-        <layout class="QHBoxLayout" name="headerLayout" stretch="0,1">
+        <layout class="QHBoxLayout" name="headerLayout" stretch="0,1,0,0">
          <property name="leftMargin"><number>0</number></property>
          <property name="topMargin"><number>0</number></property>
          <property name="rightMargin"><number>0</number></property>
@@ -44,6 +45,26 @@ QMenu::item:selected{background:#3a3c40;}</string>
          <item>
           <widget class="QLabel" name="title">
            <property name="text"><string>GPT Limit Monitor</string></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="refresh">
+           <property name="iconButton" stdset="0"><bool>true</bool></property>
+           <property name="minimumSize"><size><width>28</width><height>26</height></size></property>
+           <property name="maximumSize"><size><width>28</width><height>26</height></size></property>
+           <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+           <property name="toolTip"><string>立即刷新</string></property>
+           <property name="accessibleName"><string>立即刷新</string></property>
+           <property name="iconSize"><size><width>18</width><height>18</height></size></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="fold">
+           <property name="iconButton" stdset="0"><bool>true</bool></property>
+           <property name="minimumSize"><size><width>28</width><height>26</height></size></property>
+           <property name="maximumSize"><size><width>28</width><height>26</height></size></property>
+           <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+           <property name="iconSize"><size><width>18</width><height>18</height></size></property>
           </widget>
          </item>
         </layout>
@@ -107,7 +128,7 @@ QMenu::item:selected{background:#3a3c40;}</string>
        </widget>
       </item>
       <item>
-       <layout class="QHBoxLayout" name="buttonsLayout" stretch="1,0,0,0">
+       <layout class="QHBoxLayout" name="footerLayout" stretch="0,1,0">
         <property name="spacing"><number>4</number></property>
         <item>
          <widget class="QLabel" name="lastRefresh">
@@ -115,29 +136,15 @@ QMenu::item:selected{background:#3a3c40;}</string>
          </widget>
         </item>
         <item>
-         <widget class="QPushButton" name="refresh">
-          <property name="iconButton" stdset="0"><bool>true</bool></property>
-          <property name="minimumSize"><size><width>28</width><height>26</height></size></property>
-          <property name="maximumSize"><size><width>28</width><height>26</height></size></property>
-          <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
-          <property name="toolTip"><string>立即刷新</string></property>
-          <property name="accessibleName"><string>立即刷新</string></property>
-          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="fold">
-          <property name="iconButton" stdset="0"><bool>true</bool></property>
-          <property name="minimumSize"><size><width>28</width><height>26</height></size></property>
-          <property name="maximumSize"><size><width>28</width><height>26</height></size></property>
-          <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
-          <property name="iconSize"><size><width>18</width><height>18</height></size></property>
-         </widget>
+         <spacer name="footerSpacer">
+          <property name="orientation"><enum>Qt::Horizontal</enum></property>
+          <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+         </spacer>
         </item>
         <item>
          <widget class="QLabel" name="grip">
-          <property name="minimumSize"><size><width>15</width><height>20</height></size></property>
-          <property name="maximumSize"><size><width>15</width><height>20</height></size></property>
+          <property name="minimumSize"><size><width>15</width><height>14</height></size></property>
+          <property name="maximumSize"><size><width>15</width><height>14</height></size></property>
           <property name="cursor"><cursorShape>SizeFDiagCursor</cursorShape></property>
           <property name="toolTip"><string>拖动调整窗口大小</string></property>
           <property name="accessibleName"><string>调整窗口大小</string></property>

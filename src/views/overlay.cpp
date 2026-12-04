@@ -11,6 +11,8 @@
 #include <QSignalBlocker>
 #include <QWindow>
 
+#include <utility>
+
 namespace {
 bool canPositionWindow()
 {
@@ -78,13 +80,23 @@ Overlay::Overlay(QuotaViewModel &viewModel)
     m_ui->title->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_ui->mark->setPixmap(glyphPixmap(Glyph::Monitor, QSize(18, 18), *this));
     m_ui->refresh->setIcon(glyphIcon(Glyph::Refresh));
-    m_ui->grip->setPixmap(glyphPixmap(Glyph::Resize, QSize(15, 15), *this));
+    m_ui->grip->setPixmap(glyphPixmap(Glyph::Resize, QSize(12, 12), *this));
     m_ui->grip->installEventFilter(this);
     initTray();
 
     connect(m_ui->fold, &QPushButton::clicked, this, [this] {
-        m_expanded = !m_expanded;
-        updateExpandedView();
+        switch (m_viewMode) {
+        case ViewMode::Compact:
+            m_viewMode = ViewMode::Standard;
+            break;
+        case ViewMode::Standard:
+            m_viewMode = ViewMode::Details;
+            break;
+        case ViewMode::Details:
+            m_viewMode = ViewMode::Compact;
+            break;
+        }
+        updateViewMode();
         updateQuotaView();
         fitCard();
         keepOnScreen();
@@ -146,11 +158,18 @@ void Overlay::initTray()
 
 void Overlay::restoreWindowPlacement()
 {
-    m_preferredWidth = qMax(MinWidth, m_settings.value("windowWidth", 328).toInt());
+    m_preferredWidth = qMax(CompactMinWidth, m_settings.value("windowWidth", DefaultWidth).toInt());
     m_compactHeight = qMax(0, m_settings.value("compactHeight", 0).toInt());
-    m_expandedHeight = qMax(0, m_settings.value("expandedHeight", 0).toInt());
-    m_expanded = m_settings.value("expanded", false).toBool();
-    updateExpandedView();
+    m_standardHeight = qMax(0, m_settings.value("standardHeight", 0).toInt());
+    m_detailsHeight = qMax(0, m_settings.value("expandedHeight", 0).toInt());
+    m_viewMode = m_settings.value("expanded", false).toBool() ? ViewMode::Standard : ViewMode::Compact;
+    bool validMode = false;
+    const int savedMode = m_settings.value("viewMode").toInt(&validMode);
+    if (validMode && savedMode >= static_cast<int>(ViewMode::Compact)
+        && savedMode <= static_cast<int>(ViewMode::Details)) {
+        m_viewMode = static_cast<ViewMode>(savedMode);
+    }
+    updateViewMode();
     setWindowOpacity(m_settings.value("opacity", 1.0).toDouble());
     updateQuotaView();
     fitCard();
@@ -192,8 +211,8 @@ bool Overlay::eventFilter(QObject *watched, QEvent *event)
             const auto *mouse = static_cast<QMouseEvent *>(event);
             const auto delta = mouseGlobalPosition(*mouse) - m_dragStart;
             const QSize requested(m_dragSize.width() + delta.x(), m_dragSize.height() + delta.y());
-            m_preferredWidth = qMax(MinWidth, requested.width());
-            auto &height = m_expanded ? m_expandedHeight : m_compactHeight;
+            m_preferredWidth = qMax(CompactMinWidth, requested.width());
+            auto &height = preferredHeight();
             height = qMax(0, requested.height());
             fitCard();
             m_preferredWidth = width();
@@ -219,8 +238,9 @@ void Overlay::saveWindowPlacement()
         m_settings.setValue("position", pos());
     m_settings.setValue("windowWidth", m_preferredWidth);
     m_settings.setValue("compactHeight", m_compactHeight);
-    m_settings.setValue("expandedHeight", m_expandedHeight);
-    m_settings.setValue("expanded", m_expanded);
+    m_settings.setValue("standardHeight", m_standardHeight);
+    m_settings.setValue("expandedHeight", m_detailsHeight);
+    m_settings.setValue("viewMode", static_cast<int>(m_viewMode));
     m_settings.sync();
 }
 
@@ -239,6 +259,10 @@ void Overlay::keepOnScreen()
 
 void Overlay::fitCard()
 {
+    const bool compact = m_viewMode == ViewMode::Compact;
+    if (compact)
+        updateCompactColumns();
+    m_ui->windowRows->invalidate();
     m_ui->cardLayout->invalidate();
     m_ui->cardLayout->activate();
     layout()->invalidate();
@@ -246,28 +270,67 @@ void Overlay::fitCard()
     auto *display = canPositionWindow() ? QGuiApplication::screenAt(pos()) : screen();
     if (!display)
         display = QGuiApplication::primaryScreen();
-    const int targetWidth = qBound(MinWidth, m_preferredWidth,
-                                   qMax(MinWidth, display->availableGeometry().width()));
+    const auto margins = m_ui->cardLayout->contentsMargins() + m_ui->card->contentsMargins();
+    int contentWidth = layout()->minimumSize().width();
+    for (const auto *row : std::as_const(m_rows))
+        contentWidth = qMax(contentWidth, row->contentMinimumWidth() + margins.left() + margins.right());
+    const int minWidth = qMax(compact ? CompactMinWidth : ExpandedMinWidth, contentWidth);
+    const int targetWidth = qBound(minWidth, m_preferredWidth,
+                                   qMax(minWidth, display->availableGeometry().width()));
     const int contentHeight = qMax(layout()->minimumSize().height(),
                                    layout()->totalHeightForWidth(targetWidth));
-    const int targetHeight = qBound(contentHeight, m_expanded ? m_expandedHeight : m_compactHeight,
+    const int targetHeight = qBound(contentHeight, preferredHeight(),
                                     qMax(contentHeight, display->availableGeometry().height()));
     if (size() != QSize(targetWidth, targetHeight))
         resize(targetWidth, targetHeight);
 }
 
-void Overlay::updateExpandedView()
+int &Overlay::preferredHeight()
 {
-    m_ui->fold->setIcon(glyphIcon(m_expanded ? Glyph::Up : Glyph::Down));
-    const QString label = m_expanded ? "收起详细信息" : "展开详细信息";
+    if (m_viewMode == ViewMode::Compact)
+        return m_compactHeight;
+    return m_viewMode == ViewMode::Standard ? m_standardHeight : m_detailsHeight;
+}
+
+void Overlay::updateCompactColumns()
+{
+    QuotaRowWidget::CompactColumnWidths columns;
+    for (const auto *row : std::as_const(m_rows)) {
+        const auto widths = row->compactColumnWidths();
+        columns.metric = qMax(columns.metric, widths.metric);
+        columns.value = qMax(columns.value, widths.value);
+        columns.resetTime = qMax(columns.resetTime, widths.resetTime);
+        columns.countdown = qMax(columns.countdown, widths.countdown);
+    }
+    for (auto *row : std::as_const(m_rows))
+        row->setCompactColumnWidths(columns);
+}
+
+void Overlay::updateViewMode()
+{
+    const bool compact = m_viewMode == ViewMode::Compact;
+    const bool showDetails = m_viewMode == ViewMode::Details;
+    m_ui->fold->setIcon(glyphIcon(showDetails ? Glyph::Up : Glyph::Down));
+    const QString label = compact ? QStringLiteral("展开额度")
+        : (showDetails ? QStringLiteral("收起悬浮窗") : QStringLiteral("展开详细信息"));
     m_ui->fold->setToolTip(label);
     m_ui->fold->setAccessibleName(label);
-    m_ui->detailPanel->setVisible(m_expanded);
+    m_ui->title->setText(compact ? "GPT" : "GPT Limit Monitor");
+    m_ui->dividerTop->setVisible(!compact);
+    m_ui->dividerBottom->setVisible(showDetails);
+    m_ui->detailPanel->setVisible(showDetails);
+    const int horizontalMargin = compact ? 8 : 13;
+    const int verticalMargin = compact ? 6 : 9;
+    m_ui->cardLayout->setContentsMargins(horizontalMargin, verticalMargin, horizontalMargin, verticalMargin);
+    m_ui->cardLayout->setSpacing(compact ? 3 : 7);
+    m_ui->windowRows->setSpacing(compact ? 4 : 7);
 }
 
 void Overlay::updateQuotaView()
 {
     const auto &state = m_viewModel.state();
+    const bool compact = m_viewMode == ViewMode::Compact;
+    const bool showDetails = m_viewMode == ViewMode::Details;
     updatePoolPicker(state);
 
     bool layoutChanged = m_rows.size() != state.rows.size();
@@ -279,20 +342,20 @@ void Overlay::updateQuotaView()
             m_ui->windowRows->addWidget(row);
             m_rows.append(row);
         }
-        layoutChanged = m_rows[i]->updateQuota(state.rows[i]) || layoutChanged;
+        layoutChanged = m_rows[i]->updateQuota(state.rows[i], compact) || layoutChanged;
     }
 
     const bool showPools = state.pools.size() > 1;
     if (showPools == m_ui->poolPicker->isHidden()) {
         m_ui->poolPicker->setVisible(showPools);
-        layoutChanged = m_expanded || layoutChanged;
+        layoutChanged = showDetails || layoutChanged;
     }
     if (m_ui->details->text() != state.details) {
         m_ui->details->setText(state.details);
-        layoutChanged = m_expanded || layoutChanged;
+        layoutChanged = showDetails || layoutChanged;
     }
 
-    const bool showStatus = !state.status.isEmpty() && (m_expanded || state.showStatusWhenCollapsed);
+    const bool showStatus = !state.status.isEmpty() && (showDetails || state.showStatusWhenCollapsed);
     layoutChanged = state.showSignIn == m_ui->signIn->isHidden()
         || showStatus == m_ui->status->isHidden() || layoutChanged;
     if (m_ui->status->text() != state.status) {
@@ -306,8 +369,10 @@ void Overlay::updateQuotaView()
     const QString refreshLabel = state.refreshInProgress ? "正在刷新额度" : "立即刷新";
     m_ui->refresh->setToolTip(refreshLabel);
     m_ui->refresh->setAccessibleName(refreshLabel);
-    if (m_ui->lastRefresh->text() != state.lastRefresh)
-        m_ui->lastRefresh->setText(state.lastRefresh);
+    const bool showLastRefresh = showDetails || state.refreshInProgress;
+    layoutChanged = showLastRefresh == m_ui->lastRefresh->isHidden() || layoutChanged;
+    m_ui->lastRefresh->setVisible(showLastRefresh);
+    m_ui->lastRefresh->setText(showDetails ? state.lastRefresh : QStringLiteral("刷新中"));
     if (layoutChanged)
         fitCard();
 }
@@ -334,6 +399,9 @@ void Overlay::updatePoolPicker(const QuotaViewState &state)
 void Overlay::updateCountdowns()
 {
     const auto &rows = m_viewModel.state().rows;
+    bool layoutChanged = false;
     for (qsizetype i = 0; i < m_rows.size(); ++i)
-        m_rows[i]->updateCountdown(rows[i].countdown);
+        layoutChanged = m_rows[i]->updateReset(rows[i].reset) || layoutChanged;
+    if (layoutChanged)
+        fitCard();
 }

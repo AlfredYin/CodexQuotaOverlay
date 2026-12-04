@@ -26,18 +26,24 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    enum class ViewMode { Compact, Standard, Details };
+
     void initTray();
     void restoreWindowPlacement();
     void saveWindowPlacement();
     void keepOnScreen();
     void fitCard();
-    void updateExpandedView();
+    int &preferredHeight();
+    void updateCompactColumns();
+    void updateViewMode();
     void updateQuotaView();
     void updatePoolPicker(const QuotaViewState &state);
     void updateCountdowns();
 
 private:
-    static constexpr int MinWidth = 290;
+    static constexpr int CompactMinWidth = 240;
+    static constexpr int ExpandedMinWidth = 290;
+    static constexpr int DefaultWidth = 280;
 
     std::unique_ptr<Ui::Overlay> m_ui;
     QuotaViewModel &m_viewModel;
@@ -45,12 +51,13 @@ private:
     QSettings m_settings;
     QSystemTrayIcon m_tray{this};
     QTimer m_saveGeometryTimer;
-    int m_preferredWidth = 328;
+    int m_preferredWidth = DefaultWidth;
     int m_compactHeight = 0;
-    int m_expandedHeight = 0;
+    int m_standardHeight = 0;
+    int m_detailsHeight = 0;
     QPoint m_dragStart;
     QSize m_dragSize;
     bool m_placementReady = false;
     bool m_resizing = false;
-    bool m_expanded = false;
+    ViewMode m_viewMode = ViewMode::Compact;
 };

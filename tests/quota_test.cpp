@@ -65,6 +65,17 @@ int main()
         }
     }
     const auto now = QDateTime(QDate(2026, 11, 30), QTime(14, 42, 44)).toSecsSinceEpoch();
+    const auto today = quotaResetDisplay(now + 17727, now);
+    const auto later = quotaResetDisplay(now + 6 * 86400 + 18 * 3600, now);
+    const auto expired = quotaResetDisplay(now, now);
+    const auto missing = quotaResetDisplay(std::nullopt, now);
+    if (today.time != "19:38" || today.countdown != "04:55:27"
+        || later.time != "12/7 08:42" || later.countdown != "6 天 18 小时"
+        || expired.time != "14:42" || expired.countdown != "等待更新"
+        || missing.time != "—" || missing.countdown != "—") {
+        std::fputs("Compact quota rows must have both a reset time and countdown.\n", stderr);
+        return 1;
+    }
     if (resetDescription(now + 17727, now) != QStringLiteral("今天 19:38 重置 · 距离重置 04:55:27")
         || resetDescription(now + 6 * 86400 + 18 * 3600, now)
             != QStringLiteral("12 月 7 日 08:42 重置 · 距离重置 6 天 18 小时")

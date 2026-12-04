@@ -23,6 +23,17 @@ QString windowTitle(int minutes)
         return QStringLiteral("每周额度");
     return minutes > 0 ? QStringLiteral("%1 分钟额度").arg(minutes) : QStringLiteral("额度窗口");
 }
+
+QString shortWindowTitle(int minutes)
+{
+    if (minutes <= 0)
+        return QStringLiteral("—");
+    if (minutes % 1440 == 0)
+        return QStringLiteral("%1d").arg(minutes / 1440);
+    if (minutes % 60 == 0)
+        return QStringLiteral("%1h").arg(minutes / 60);
+    return QStringLiteral("%1m").arg(minutes);
+}
 }
 
 QuotaViewModel::QuotaViewModel(CodexAppServer &server, QObject *parent)
@@ -217,7 +228,7 @@ void QuotaViewModel::refreshPresentation()
     if ((!pool || pool->windows.isEmpty()) && !m_updated.isValid()) {
         for (const auto minutes : {300, 10080}) {
             m_state.rows.append(QuotaRowState{
-                windowTitle(minutes), "—", 0, "#9b9da2", {}
+                windowTitle(minutes), shortWindowTitle(minutes), "—", 0, "#9b9da2", {}
             });
         }
     }
@@ -235,7 +246,7 @@ void QuotaViewModel::refreshPresentation()
             const auto title = windowTitle(entry.minutes);
             const auto percent = QString::number(entry.remaining, 'g', 4) + QStringLiteral("%");
             m_state.rows.append(QuotaRowState{
-                title, percent, qRound(entry.remaining * 10), quotaColor(entry.remaining), {}
+                title, shortWindowTitle(entry.minutes), percent, qRound(entry.remaining * 10), quotaColor(entry.remaining), {}
             });
             const auto reset = entry.resetAt
                 ? QDateTime::fromSecsSinceEpoch(*entry.resetAt).toString("MM-dd HH:mm")
@@ -260,9 +271,10 @@ bool QuotaViewModel::updateCountdowns(qint64 now)
     for (qsizetype i = 0; i < m_state.rows.size(); ++i) {
         const auto resetAt = pool && i < pool->windows.size() ? pool->windows[i].resetAt : std::nullopt;
         auto &row = m_state.rows[i];
-        const auto text = resetDescription(resetAt, now);
-        if (row.countdown != text) {
-            row.countdown = text;
+        const auto display = quotaResetDisplay(resetAt, now);
+        if (row.reset.time != display.time || row.reset.countdown != display.countdown
+            || row.reset.description != display.description) {
+            row.reset = display;
             changed = true;
         }
     }

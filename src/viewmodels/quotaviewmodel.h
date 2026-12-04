@@ -37,6 +37,7 @@ struct QuotaViewState
     bool showSignIn = false;
     bool signInEnabled = false;
     bool refreshEnabled = true;
+    bool refreshInProgress = false;
 };
 
 class QuotaViewModel final : public QObject

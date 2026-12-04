@@ -25,6 +25,7 @@ public:
 
     bool isBusy() const;
     bool isRunning() const;
+    bool isRefreshing() const;
     void refreshAccount();
     void readQuota();
     void startLogin();
@@ -43,19 +44,21 @@ signals:
 private:
     enum class Request { Initialize, Account, Quota, Login };
 
+    static QString requestMethod(Request kind);
+    QString currentStage() const;
     void send(const QJsonObject &message);
-    void request(Request kind, const QString &method, const QJsonObject &params = {});
+    void request(Request kind, const QJsonObject &params = {});
     void drain();
     void handleResponse(Request kind, const QJsonObject &message);
     void handleNotification(const QString &method);
     void handleDisconnect(const QString &reason);
-    void stopWithError(const QString &reason);
+    void stopWithError(const QString &reason, const QString &diagnostic, const QString &stage = {});
 
 private:
     QProcess m_process;
     QTimer m_deadline;
     QByteArray m_buffer;
     std::optional<Request> m_pending;
+    QString m_stoppingStage;
     int m_requestId = 0;
-    bool m_stopping = false;
 };

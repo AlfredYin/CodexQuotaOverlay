@@ -64,5 +64,7 @@ if(BUILD_TESTING)
   target_link_libraries(refresh_test PRIVATE ${qt_package}::Gui)
   add_test(NAME quota_account_switch COMMAND refresh_test account-switch)
   add_test(NAME quota_refresh_notifications COMMAND refresh_test quota-notifications)
-  set_tests_properties(quota_account_switch quota_refresh_notifications PROPERTIES TIMEOUT 15)
+  add_test(NAME quota_refresh_diagnostics COMMAND refresh_test refresh-diagnostics)
+  set_tests_properties(quota_account_switch quota_refresh_notifications quota_refresh_diagnostics
+    PROPERTIES TIMEOUT 20)
 endif()

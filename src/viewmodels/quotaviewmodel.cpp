@@ -278,10 +278,13 @@ void QuotaViewModel::setStatus(const QString &message, bool onlyWhenExpanded)
 
 void QuotaViewModel::publishState()
 {
-    m_state.refreshEnabled = !m_loginPending;
+    const bool canRequest = !m_server.isBusy() && !m_loginPending;
+    m_state.refreshEnabled = canRequest;
+    m_state.refreshInProgress = m_server.isRefreshing() && !m_loginPending;
     m_state.showSignIn = m_server.isRunning() && !m_chatgptAccount;
-    m_state.signInEnabled = !m_server.isBusy() && !m_loginPending;
-    m_state.lastRefresh = QStringLiteral("最近刷新：%1")
-        .arg(m_updated.isValid() ? m_updated.toString("HH:mm:ss") : QStringLiteral("—"));
+    m_state.signInEnabled = canRequest;
+    const auto lastSuccess = m_updated.isValid() ? m_updated.toString("HH:mm:ss") : QStringLiteral("—");
+    m_state.lastRefresh = (m_state.refreshInProgress
+        ? QStringLiteral("刷新中 · 上次 %1") : QStringLiteral("最近刷新：%1")).arg(lastSuccess);
     emit stateChanged();
 }

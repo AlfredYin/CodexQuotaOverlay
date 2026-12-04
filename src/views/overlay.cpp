@@ -303,6 +303,9 @@ void Overlay::updateQuotaView()
     m_ui->signIn->setVisible(state.showSignIn);
     m_ui->signIn->setEnabled(state.signInEnabled);
     m_ui->refresh->setEnabled(state.refreshEnabled);
+    const QString refreshLabel = state.refreshInProgress ? "正在刷新额度" : "立即刷新";
+    m_ui->refresh->setToolTip(refreshLabel);
+    m_ui->refresh->setAccessibleName(refreshLabel);
     if (m_ui->lastRefresh->text() != state.lastRefresh)
         m_ui->lastRefresh->setText(state.lastRefresh);
     if (layoutChanged)

@@ -1,12 +1,32 @@
 #include "codexappserver.h"
 
+#include <QDateTime>
+#include <QDebug>
+#include <QDir>
+#include <QFile>
 #include <QJsonDocument>
 #include <QStandardPaths>
+
+namespace {
+void writeDiagnostic(const QString &stage, const QString &diagnostic)
+{
+    const auto line = QStringLiteral("%1 stage=%2 %3")
+        .arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs), stage, diagnostic);
+    qWarning().noquote() << line;
+
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (directory.isEmpty() || !QDir().mkpath(directory))
+        return;
+    QFile log(QDir(directory).filePath(QStringLiteral("app-server.log")));
+    if (log.open(QIODevice::WriteOnly | QIODevice::Append))
+        log.write(line.toUtf8() + '\n');
+}
+}
 
 CodexAppServer::CodexAppServer(QObject *parent) : QObject(parent)
 {
     connect(&m_process, &QProcess::started, this, [this] {
-        request(Request::Initialize, "initialize", {{"clientInfo", QJsonObject{
+        request(Request::Initialize, {{"clientInfo", QJsonObject{
             {"name", "codex_quota_overlay"}, {"title", "Codex Quota Overlay"}, {"version", "0.1.0"}
         }}});
     });
@@ -15,20 +35,29 @@ CodexAppServer::CodexAppServer(QObject *parent) : QObject(parent)
         m_process.readAllStandardError();
     });
     connect(&m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (!m_stoppingStage.isEmpty())
+            return;
+        const auto stage = error == QProcess::FailedToStart ? QStringLiteral("startup") : currentStage();
+        writeDiagnostic(stage, QStringLiteral("event=process_error code=%1").arg(static_cast<int>(error)));
         if (error == QProcess::FailedToStart)
             handleDisconnect("无法启动 Codex");
     });
-    connect(&m_process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this, [this] {
-        if (m_stopping) {
-            m_stopping = false;
-            emit activityChanged();
-        } else {
-            handleDisconnect("Codex 已断开");
-        }
-    });
+    connect(&m_process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+        [this](int exitCode, QProcess::ExitStatus exitStatus) {
+            const bool normalExit = exitStatus == QProcess::NormalExit;
+            writeDiagnostic(currentStage(), QStringLiteral("event=process_exit exit_code=%1 exit_status=%2")
+                .arg(normalExit ? QString::number(exitCode) : QStringLiteral("unknown"),
+                     normalExit ? QStringLiteral("normal") : QStringLiteral("crashed")));
+            if (m_stoppingStage.isEmpty()) {
+                handleDisconnect("Codex 已断开");
+            } else {
+                m_stoppingStage.clear();
+                emit activityChanged();
+            }
+        });
     m_deadline.setSingleShot(true);
     connect(&m_deadline, &QTimer::timeout, this, [this] {
-        stopWithError("Codex 查询超时");
+        stopWithError("Codex 查询超时", "event=timeout");
     });
 }
 
@@ -46,12 +75,18 @@ CodexAppServer::~CodexAppServer()
 
 bool CodexAppServer::isBusy() const
 {
-    return m_pending.has_value() || m_process.state() == QProcess::Starting || m_stopping;
+    return m_pending.has_value() || m_process.state() == QProcess::Starting || !m_stoppingStage.isEmpty();
 }
 
 bool CodexAppServer::isRunning() const
 {
-    return m_process.state() == QProcess::Running && !m_stopping;
+    return m_process.state() == QProcess::Running && m_stoppingStage.isEmpty();
+}
+
+bool CodexAppServer::isRefreshing() const
+{
+    return m_stoppingStage.isEmpty() && (m_process.state() == QProcess::Starting
+        || (m_pending && *m_pending != Request::Login));
 }
 
 void CodexAppServer::refreshAccount()
@@ -66,6 +101,7 @@ void CodexAppServer::refreshAccount()
 #endif
         const auto exe = QStandardPaths::findExecutable(executableName);
         if (exe.isEmpty()) {
+            writeDiagnostic("startup", "event=executable_missing");
             handleDisconnect(QStringLiteral("找不到 %1，请安装 Codex CLI 并将其加入 PATH")
                                  .arg(executableName));
             return;
@@ -73,21 +109,46 @@ void CodexAppServer::refreshAccount()
         m_buffer.clear();
         emit connecting();
         m_process.start(exe, {"app-server", "--stdio"});
+        emit activityChanged();
         return;
     }
-    request(Request::Account, "account/read", {{"refreshToken", false}});
+    request(Request::Account, {{"refreshToken", false}});
 }
 
 void CodexAppServer::readQuota()
 {
-    request(Request::Quota, "account/rateLimits/read");
+    request(Request::Quota);
 }
 
 void CodexAppServer::startLogin()
 {
-    request(Request::Login, "account/login/start", {
+    request(Request::Login, {
         {"type", "chatgpt"}, {"useHostedLoginSuccessPage", true}
     });
+}
+
+QString CodexAppServer::requestMethod(Request kind)
+{
+    switch (kind) {
+    case Request::Initialize:
+        return QStringLiteral("initialize");
+    case Request::Account:
+        return QStringLiteral("account/read");
+    case Request::Quota:
+        return QStringLiteral("account/rateLimits/read");
+    case Request::Login:
+        return QStringLiteral("account/login/start");
+    }
+    return QStringLiteral("unknown");
+}
+
+QString CodexAppServer::currentStage() const
+{
+    if (!m_stoppingStage.isEmpty())
+        return m_stoppingStage;
+    if (m_pending)
+        return requestMethod(*m_pending);
+    return m_process.state() == QProcess::Starting ? QStringLiteral("startup") : QStringLiteral("idle");
 }
 
 void CodexAppServer::send(const QJsonObject &message)
@@ -95,11 +156,11 @@ void CodexAppServer::send(const QJsonObject &message)
     m_process.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
 }
 
-void CodexAppServer::request(Request kind, const QString &method, const QJsonObject &params)
+void CodexAppServer::request(Request kind, const QJsonObject &params)
 {
     m_pending = kind;
     ++m_requestId;
-    QJsonObject message{{"id", m_requestId}, {"method", method}};
+    QJsonObject message{{"id", m_requestId}, {"method", requestMethod(kind)}};
     if (!params.isEmpty())
         message.insert("params", params);
     send(message);
@@ -111,7 +172,7 @@ void CodexAppServer::drain()
 {
     m_buffer += m_process.readAllStandardOutput();
     constexpr qsizetype maxFrame = 2 * 1024 * 1024;
-    while (!m_stopping) {
+    while (m_stoppingStage.isEmpty()) {
         const auto end = m_buffer.indexOf('\n');
         if (end < 0 || end > maxFrame)
             break;
@@ -127,17 +188,22 @@ void CodexAppServer::drain()
             handleNotification(message.value("method").toString());
         }
     }
-    if (!m_stopping && m_buffer.size() > maxFrame)
-        stopWithError("Codex 响应超出大小限制");
+    if (m_stoppingStage.isEmpty() && m_buffer.size() > maxFrame)
+        stopWithError("Codex 响应超出大小限制", "event=response_too_large");
 }
 
 void CodexAppServer::handleResponse(Request kind, const QJsonObject &message)
 {
     if (message.contains("error")) {
-        if (kind == Request::Initialize)
-            stopWithError("Codex 接口初始化失败");
-        else
+        const auto code = message.value("error").toObject().value("code");
+        const auto diagnostic = QStringLiteral("event=rpc_error code=%1")
+            .arg(code.isDouble() ? QString::number(code.toDouble(), 'g', 17) : QStringLiteral("unknown"));
+        if (kind == Request::Initialize) {
+            stopWithError("Codex 接口初始化失败", diagnostic, requestMethod(kind));
+        } else {
+            writeDiagnostic(requestMethod(kind), diagnostic);
             emit requestFailed("Codex 查询失败");
+        }
         return;
     }
 
@@ -187,9 +253,10 @@ void CodexAppServer::handleDisconnect(const QString &reason)
     emit disconnected(reason);
 }
 
-void CodexAppServer::stopWithError(const QString &reason)
+void CodexAppServer::stopWithError(const QString &reason, const QString &diagnostic, const QString &stage)
 {
-    m_stopping = true;
+    m_stoppingStage = stage.isEmpty() ? currentStage() : stage;
+    writeDiagnostic(m_stoppingStage, diagnostic);
     handleDisconnect(reason);
     m_process.kill();
 }

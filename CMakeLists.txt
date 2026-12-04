@@ -5,9 +5,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
   add_compile_options(/utf-8)
 endif()
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Network)
-qt_standard_project_setup()
-qt_add_executable(CodexQuotaOverlay WIN32
+set(qt_components Core Widgets Network)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(Qt6 6.5 QUIET COMPONENTS ${qt_components})
+else()
+  find_package(Qt6 6.5 REQUIRED COMPONENTS ${qt_components})
+endif()
+
+set(overlay_sources
   src/main.cpp
   src/quota.cpp
   src/services/codexappserver.cpp
@@ -19,15 +24,34 @@ qt_add_executable(CodexQuotaOverlay WIN32
   src/views/quotarow.cpp
   src/views/quotarow.ui
 )
+if(Qt6_FOUND)
+  set(qt_package Qt6)
+  qt_standard_project_setup()
+  qt_add_executable(CodexQuotaOverlay WIN32 ${overlay_sources})
+else()
+  find_package(Qt5 5.15 REQUIRED COMPONENTS ${qt_components})
+  set(qt_package Qt5)
+  include(GNUInstallDirs)
+  add_executable(CodexQuotaOverlay ${overlay_sources})
+  set_target_properties(CodexQuotaOverlay PROPERTIES
+    AUTOMOC ON
+    AUTOUIC ON
+    INSTALL_RPATH_USE_LINK_PATH ON
+  )
+endif()
+
 target_include_directories(CodexQuotaOverlay PRIVATE src)
-target_link_libraries(CodexQuotaOverlay PRIVATE Qt6::Widgets Qt6::Network)
+target_link_libraries(CodexQuotaOverlay PRIVATE ${qt_package}::Widgets ${qt_package}::Network)
 install(TARGETS CodexQuotaOverlay RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-qt_generate_deploy_app_script(TARGET CodexQuotaOverlay OUTPUT_SCRIPT deploy NO_TRANSLATIONS)
-install(SCRIPT ${deploy})
+if(Qt6_FOUND)
+  qt_generate_deploy_app_script(TARGET CodexQuotaOverlay OUTPUT_SCRIPT deploy NO_TRANSLATIONS)
+  install(SCRIPT ${deploy})
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(quota_test tests/quota_test.cpp src/quota.cpp)
   target_include_directories(quota_test PRIVATE src)
-  target_link_libraries(quota_test PRIVATE Qt6::Core)
+  target_link_libraries(quota_test PRIVATE ${qt_package}::Core)
   add_test(NAME quota_protocol COMMAND quota_test)
 endif()

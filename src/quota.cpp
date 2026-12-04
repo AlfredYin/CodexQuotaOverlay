@@ -1,9 +1,30 @@
 #include "quota.h"
 
 #include <QDateTime>
+#include <QVariant>
 #include <algorithm>
+#include <cmath>
 
 namespace {
+qint64 jsonInteger(const QJsonValue &value, qint64 fallback)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return value.toInteger(fallback);
+#else
+    if (!value.isDouble())
+        return fallback;
+    const auto number = value.toVariant();
+    if (number.userType() == QMetaType::LongLong)
+        return number.toLongLong();
+
+    const auto real = value.toDouble();
+    constexpr double int64Limit = 0x1p63;
+    if (!(real >= -int64Limit && real < int64Limit) || std::trunc(real) != real)
+        return fallback;
+    return static_cast<qint64>(real);
+#endif
+}
+
 void appendPool(QList<QuotaPool> &pools, const QJsonObject &snapshot, const QString &fallbackId)
 {
     QuotaPool pool;
@@ -18,7 +39,7 @@ void appendPool(QList<QuotaPool> &pools, const QJsonObject &snapshot, const QStr
         const auto data = snapshot.value(key).toObject();
         if (!data.value("usedPercent").isDouble())
             continue;
-        const auto reset = data.value("resetsAt").toInteger();
+        const auto reset = jsonInteger(data.value("resetsAt"), 0);
         pool.windows.append(QuotaWindow{
             data.value("windowDurationMins").toInt(),
             100.0 - std::clamp(data.value("usedPercent").toDouble(), 0.0, 100.0),
@@ -49,8 +70,8 @@ QList<QuotaPool> parseQuota(const QJsonObject &result)
 
 std::optional<qint64> availableResets(const QJsonObject &result)
 {
-    const auto count = result.value("rateLimitResetCredits").toObject()
-                           .value("availableCount").toInteger(-1);
+    const auto credits = result.value("rateLimitResetCredits").toObject();
+    const auto count = jsonInteger(credits.value("availableCount"), -1);
     return count >= 0 ? std::optional<qint64>(count) : std::nullopt;
 }
 

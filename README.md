@@ -24,7 +24,7 @@ cmake --install build --prefix "%CD%\portable"
 
 ### Linux
 
-在 Linux 桌面环境中使用支持 C++17 的编译器、CMake 3.21 或更高版本和 Qt 6.5 或更高版本的开发库。如果 Qt 装在自定义目录，配置时加上 `-DCMAKE_PREFIX_PATH=/实际的/Qt/安装目录`。
+在 Linux 桌面环境中使用支持 C++17 的编译器、CMake 3.21 或更高版本。CMake 优先使用 Qt 6.5 或更高版本，也支持 Qt 5.15。如果 Qt 装在自定义目录，配置时加上 `-DCMAKE_PREFIX_PATH=/实际的/Qt/安装目录`。
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -33,6 +33,19 @@ ctest --test-dir build --output-on-failure
 cmake --install build --prefix "$PWD/portable"
 ./portable/bin/CodexQuotaOverlay
 ```
+
+如果要明确使用本机的 Qt 5.15.2，可以指定该 Kit 的安装目录并使用独立构建目录。Qt Creator 中也可以选 Qt 5.15.2 Kit，并在 CMake 配置中设置 `CMAKE_DISABLE_FIND_PACKAGE_Qt6=ON`。
+
+```sh
+cmake -S . -B build-qt5 -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH=/opt/Qt/5.15.2/gcc_64 \
+  -DCMAKE_DISABLE_FIND_PACKAGE_Qt6=ON
+cmake --build build-qt5 --parallel
+ctest --test-dir build-qt5 --output-on-failure
+./build-qt5/CodexQuotaOverlay
+```
+
+Qt 5 构建的安装步骤只复制可执行文件，运行时使用该 Kit 的 Qt 动态库和平台插件。
 
 Windows 和 Linux 分别在各自的平台上构建和安装。Linux 安装目录需要在系统库兼容的发行版上运行。 [Qt 运行依赖部署](https://doc.qt.io/qt-6.5/qt-generate-deploy-app-script.html)
 

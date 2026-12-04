@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QJsonDocument>
 #include <cstdio>
+#include <limits>
 
 int main()
 {
@@ -36,6 +37,23 @@ int main()
         || availableResets(legacy) != 2 || availableResets({}).has_value()) {
         std::fputs("Legacy quotas, zero credit balance and reset counts must remain distinct.\n", stderr);
         return 1;
+    }
+    struct ResetCountCase { const char *json; std::optional<qint64> expected; };
+    for (const auto &sample : {
+             ResetCountCase{"0", 0},
+             ResetCountCase{"2.0", 2},
+             ResetCountCase{"9223372036854775807", std::numeric_limits<qint64>::max()},
+             ResetCountCase{"9223372036854775808", std::nullopt},
+             ResetCountCase{"1.5", std::nullopt},
+             ResetCountCase{"\"2\"", std::nullopt},
+             ResetCountCase{"-1", std::nullopt},
+         }) {
+        const auto json = QByteArrayLiteral("{\"rateLimitResetCredits\":{\"availableCount\":")
+            + sample.json + "}}";
+        if (availableResets(QJsonDocument::fromJson(json).object()) != sample.expected) {
+            std::fprintf(stderr, "Unexpected reset count for %s.\n", sample.json);
+            return 1;
+        }
     }
     struct ColorCase { double remaining; const char *color; };
     for (const auto &sample : {ColorCase{41, "#78D8B1"}, ColorCase{40, "#F1BF73"},

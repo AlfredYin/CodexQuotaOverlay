@@ -46,6 +46,24 @@ QIcon glyphIcon(Glyph glyph)
     }
     return QIcon(pixmap);
 }
+
+QPixmap glyphPixmap(Glyph glyph, const QSize &size, const QWidget &widget)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return glyphIcon(glyph).pixmap(size, widget.devicePixelRatioF());
+#else
+    return glyphIcon(glyph).pixmap(widget.windowHandle(), size);
+#endif
+}
+
+QPoint mouseGlobalPosition(const QMouseEvent &event)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return event.globalPosition().toPoint();
+#else
+    return event.globalPos();
+#endif
+}
 }
 
 Overlay::Overlay(QuotaViewModel &viewModel)
@@ -58,9 +76,9 @@ Overlay::Overlay(QuotaViewModel &viewModel)
     m_ui->titleBar->installEventFilter(this);
     m_ui->mark->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_ui->title->setAttribute(Qt::WA_TransparentForMouseEvents);
-    m_ui->mark->setPixmap(glyphIcon(Glyph::Monitor).pixmap(QSize(18, 18), devicePixelRatioF()));
+    m_ui->mark->setPixmap(glyphPixmap(Glyph::Monitor, QSize(18, 18), *this));
     m_ui->refresh->setIcon(glyphIcon(Glyph::Refresh));
-    m_ui->grip->setPixmap(glyphIcon(Glyph::Resize).pixmap(QSize(15, 15), devicePixelRatioF()));
+    m_ui->grip->setPixmap(glyphPixmap(Glyph::Resize, QSize(15, 15), *this));
     m_ui->grip->installEventFilter(this);
     initTray();
 
@@ -166,13 +184,13 @@ bool Overlay::eventFilter(QObject *watched, QEvent *event)
             const auto *mouse = static_cast<QMouseEvent *>(event);
             if (mouse->button() == Qt::LeftButton) {
                 m_resizing = true;
-                m_dragStart = mouse->globalPosition().toPoint();
+                m_dragStart = mouseGlobalPosition(*mouse);
                 m_dragSize = size();
                 return true;
             }
         } else if (m_resizing && event->type() == QEvent::MouseMove) {
             const auto *mouse = static_cast<QMouseEvent *>(event);
-            const auto delta = mouse->globalPosition().toPoint() - m_dragStart;
+            const auto delta = mouseGlobalPosition(*mouse) - m_dragStart;
             const QSize requested(m_dragSize.width() + delta.x(), m_dragSize.height() + delta.y());
             m_preferredWidth = qMax(MinWidth, requested.width());
             auto &height = m_expanded ? m_expandedHeight : m_compactHeight;

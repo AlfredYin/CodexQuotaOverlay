@@ -169,7 +169,7 @@ void CodexAppServer::handleResponse(Request kind, const QJsonObject &message)
 void CodexAppServer::handleNotification(const QString &method)
 {
     if (method == "account/login/completed" || method == "account/updated") {
-        if (m_pending == Request::Quota) {
+        if (m_pending == Request::Account || m_pending == Request::Quota) {
             m_pending.reset();
             m_deadline.stop();
         }

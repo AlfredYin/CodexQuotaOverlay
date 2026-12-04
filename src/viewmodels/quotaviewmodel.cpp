@@ -35,8 +35,11 @@ QuotaViewModel::QuotaViewModel(CodexAppServer &server, QObject *parent)
     connect(&server, &CodexAppServer::loginStarted, this, &QuotaViewModel::onLoginStarted);
     connect(&server, &CodexAppServer::accountChanged, this, &QuotaViewModel::onAccountChanged);
     connect(&server, &CodexAppServer::quotaChanged, this, [this] {
-        if (m_chatgptAccount)
-            m_nextPoll = QDateTime::currentSecsSinceEpoch() + 2;
+        if (!m_chatgptAccount)
+            return;
+        const auto notificationPoll = QDateTime::currentSecsSinceEpoch() + 2;
+        if (!m_nextPoll || notificationPoll < m_nextPoll)
+            m_nextPoll = notificationPoll;
     });
     connect(&server, &CodexAppServer::requestFailed, this, [this](const QString &reason) {
         m_loginPending = false;
@@ -130,6 +133,8 @@ void QuotaViewModel::onAccountChanged(bool loginCompleted)
 {
     if (loginCompleted)
         m_loginPending = false;
+    m_accountEmail.clear();
+    m_accountPlan.clear();
     clearSnapshot();
     if (!m_server.isBusy() && !m_loginPending)
         refresh();

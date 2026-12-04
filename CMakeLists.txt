@@ -12,13 +12,16 @@ else()
   find_package(Qt6 6.5 REQUIRED COMPONENTS ${qt_components})
 endif()
 
-set(overlay_sources
-  src/main.cpp
+set(overlay_core_sources
   src/quota.cpp
   src/services/codexappserver.cpp
   src/services/codexappserver.h
   src/viewmodels/quotaviewmodel.cpp
   src/viewmodels/quotaviewmodel.h
+)
+set(overlay_sources
+  src/main.cpp
+  ${overlay_core_sources}
   src/views/overlay.cpp
   src/views/overlay.ui
   src/views/quotarow.cpp
@@ -54,4 +57,12 @@ if(BUILD_TESTING)
   target_include_directories(quota_test PRIVATE src)
   target_link_libraries(quota_test PRIVATE ${qt_package}::Core)
   add_test(NAME quota_protocol COMMAND quota_test)
+
+  add_executable(refresh_test tests/refresh_test.cpp ${overlay_core_sources})
+  set_target_properties(refresh_test PROPERTIES AUTOMOC ON)
+  target_include_directories(refresh_test PRIVATE src)
+  target_link_libraries(refresh_test PRIVATE ${qt_package}::Gui)
+  add_test(NAME quota_account_switch COMMAND refresh_test account-switch)
+  add_test(NAME quota_refresh_notifications COMMAND refresh_test quota-notifications)
+  set_tests_properties(quota_account_switch quota_refresh_notifications PROPERTIES TIMEOUT 15)
 endif()

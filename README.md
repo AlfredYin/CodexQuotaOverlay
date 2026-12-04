@@ -1,12 +1,16 @@
 # Codex 用量悬浮窗
 
-Windows 桌面悬浮窗，显示官方返回的额度窗口、剩余百分比、重置时刻和倒计时。两种额度使用相同的四色分档，剩余 40%、20%、10% 时分别切换为暖黄、暖橙和柔和红。点击右上角箭头可查看套餐、切换额度池，以及查看官方返回的额外 credits 或可用重置次数。
+Windows 和 Linux 桌面悬浮窗，显示官方返回的额度窗口、剩余百分比、重置时刻和倒计时。两种额度使用相同的四色分档，剩余 40%、20%、10% 时分别切换为暖黄、暖橙和柔和红。点击右上角箭头可查看套餐、切换额度池，以及查看官方返回的额外 credits 或可用重置次数。
 
-运行便携版时，解压完整目录并启动 `bin\CodexQuotaOverlay.exe`。本机需要能从 PATH 找到官方 `codex.exe`。若显示未登录，点“用 ChatGPT 登录”，在浏览器完成官方登录。拖动顶部可移动窗口，拖动右下角斜线可调整宽高。程序自动保存窗口位置、宽度和两种视图的高度。托盘可恢复隐藏的窗口、调透明度和退出。
+运行时，Windows 启动 `bin\CodexQuotaOverlay.exe`，Linux 启动 `bin/CodexQuotaOverlay`。请安装 Codex CLI，并确保启动悬浮窗的环境能从 `PATH` 找到 Windows 的 `codex.exe` 或 Linux 的 `codex`。若显示未登录，点“用 ChatGPT 登录”，在浏览器完成官方登录。 [Codex CLI 安装文档](https://learn.chatgpt.com/docs/codex/cli)
 
-程序通过标准输入输出连接官方 Codex App Server。自动刷新间隔约 60 秒，重置倒计时每秒本地刷新。服务不可用时，若本次运行已确认账户，会将上一次查询时间和额度标成“仅供参考”。账户变化时清除快照。窗口位置与透明度由 Windows 用户设置保存，凭据由 Codex 管理。
+拖动顶部可移动窗口，拖动右下角斜线可调整宽高。有系统托盘时，可从托盘恢复隐藏的窗口、调透明度和退出。程序按用户保存宽度、两种视图的高度和透明度。在 Windows 和 X11 下也会保存窗口位置。Wayland 下的位置由合成器管理，置顶、透明度和托盘效果取决于桌面环境。 [Qt 窗口行为](https://doc.qt.io/qt-6/application-windows.html#wayland-peculiarities)
+
+程序通过标准输入输出连接官方 Codex App Server。自动刷新间隔约 60 秒，重置倒计时每秒本地刷新。服务不可用时，若本次运行已确认账户，会将上一次查询时间和额度标成“仅供参考”。账户变化时清除快照。凭据由 Codex 管理。
 
 ## 构建
+
+### Windows
 
 在 Visual Studio 2022 的 x64 开发者命令行中，使用 CMake 3.21 或更高版本、Ninja、Windows x64 的 MSVC Qt 6.5 或更高版本。把示例的 Qt 路径替换成实际目录。
 
@@ -17,5 +21,19 @@ set "PATH=C:\Qt\6.11.1\msvc2022_64\bin;%PATH%"
 ctest --test-dir build --output-on-failure
 cmake --install build --prefix "%CD%\portable"
 ```
+
+### Linux
+
+在 Linux 桌面环境中使用支持 C++17 的编译器、CMake 3.21 或更高版本和 Qt 6.5 或更高版本的开发库。如果 Qt 装在自定义目录，配置时加上 `-DCMAKE_PREFIX_PATH=/实际的/Qt/安装目录`。
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+cmake --install build --prefix "$PWD/portable"
+./portable/bin/CodexQuotaOverlay
+```
+
+Windows 和 Linux 分别在各自的平台上构建和安装。Linux 安装目录需要在系统库兼容的发行版上运行。 [Qt 运行依赖部署](https://doc.qt.io/qt-6.5/qt-generate-deploy-app-script.html)
 
 便携包内的 Qt 库按其许可证提供。分发时保留相应许可证并履行 Qt 的许可义务。

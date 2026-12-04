@@ -59,9 +59,15 @@ void CodexAppServer::refreshAccount()
     if (isBusy())
         return;
     if (m_process.state() == QProcess::NotRunning) {
-        const auto exe = QStandardPaths::findExecutable("codex.exe");
+#ifdef Q_OS_WIN
+        const auto executableName = QStringLiteral("codex.exe");
+#else
+        const auto executableName = QStringLiteral("codex");
+#endif
+        const auto exe = QStandardPaths::findExecutable(executableName);
         if (exe.isEmpty()) {
-            handleDisconnect("找不到 codex.exe，请安装或打开官方 Codex");
+            handleDisconnect(QStringLiteral("找不到 %1，请安装 Codex CLI 并将其加入 PATH")
+                                 .arg(executableName));
             return;
         }
         m_buffer.clear();

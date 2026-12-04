@@ -1,0 +1,17 @@
+# CMake 构建与安装输出
+/build/
+/build-*/
+/cmake-build-*/
+/portable/
+/CMakeCache.txt
+/CMakeFiles/
+/CTestTestfile.cmake
+/Testing/
+/cmake_install.cmake
+/install_manifest.txt
+/compile_commands.json
+
+# 本地开发配置
+/CMakeUserPresets.json
+/CMakeLists.txt.user*
+/.qtcreator/

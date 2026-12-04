@@ -6,6 +6,7 @@ if(MSVC)
   add_compile_options(/utf-8)
 endif()
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Network)
+qt_standard_project_setup()
 qt_add_executable(CodexQuotaOverlay WIN32
   src/main.cpp
   src/quota.cpp
@@ -18,10 +19,9 @@ qt_add_executable(CodexQuotaOverlay WIN32
   src/views/quotarow.cpp
   src/views/quotarow.ui
 )
-set_target_properties(CodexQuotaOverlay PROPERTIES AUTOMOC ON AUTOUIC ON)
 target_include_directories(CodexQuotaOverlay PRIVATE src)
 target_link_libraries(CodexQuotaOverlay PRIVATE Qt6::Widgets Qt6::Network)
-install(TARGETS CodexQuotaOverlay RUNTIME DESTINATION bin)
+install(TARGETS CodexQuotaOverlay RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 qt_generate_deploy_app_script(TARGET CodexQuotaOverlay OUTPUT_SCRIPT deploy NO_TRANSLATIONS)
 install(SCRIPT ${deploy})
 include(CTest)

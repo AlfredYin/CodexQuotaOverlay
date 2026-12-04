@@ -12,6 +12,11 @@
 #include <QWindow>
 
 namespace {
+bool canPositionWindow()
+{
+    return !QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+}
+
 enum class Glyph { Down, Up, Refresh, Monitor, Resize };
 
 QIcon glyphIcon(Glyph glyph)
@@ -131,19 +136,21 @@ void Overlay::restoreWindowPlacement()
     setWindowOpacity(m_settings.value("opacity", 1.0).toDouble());
     updateQuotaView();
     fitCard();
-    const auto available = QGuiApplication::primaryScreen()->availableGeometry();
-    const auto position = m_settings.value("position",
-        QPoint(available.right() - width() - 18, available.top() + 24)).toPoint();
-    move(position);
-    fitCard();
-    keepOnScreen();
+    if (canPositionWindow()) {
+        const auto available = QGuiApplication::primaryScreen()->availableGeometry();
+        const auto position = m_settings.value("position",
+            QPoint(available.right() - width() - 18, available.top() + 24)).toPoint();
+        move(position);
+        fitCard();
+        keepOnScreen();
+    }
     m_placementReady = true;
 }
 
 void Overlay::moveEvent(QMoveEvent *event)
 {
     QWidget::moveEvent(event);
-    if (m_placementReady)
+    if (m_placementReady && canPositionWindow())
         m_saveGeometryTimer.start();
 }
 
@@ -190,7 +197,8 @@ bool Overlay::eventFilter(QObject *watched, QEvent *event)
 
 void Overlay::saveWindowPlacement()
 {
-    m_settings.setValue("position", pos());
+    if (canPositionWindow())
+        m_settings.setValue("position", pos());
     m_settings.setValue("windowWidth", m_preferredWidth);
     m_settings.setValue("compactHeight", m_compactHeight);
     m_settings.setValue("expandedHeight", m_expandedHeight);
@@ -200,6 +208,8 @@ void Overlay::saveWindowPlacement()
 
 void Overlay::keepOnScreen()
 {
+    if (!canPositionWindow())
+        return;
     auto *display = QGuiApplication::screenAt(pos());
     if (!display)
         display = QGuiApplication::screenAt(frameGeometry().center());
@@ -215,7 +225,7 @@ void Overlay::fitCard()
     m_ui->cardLayout->activate();
     layout()->invalidate();
     layout()->activate();
-    auto *display = QGuiApplication::screenAt(pos());
+    auto *display = canPositionWindow() ? QGuiApplication::screenAt(pos()) : screen();
     if (!display)
         display = QGuiApplication::primaryScreen();
     const int targetWidth = qBound(MinWidth, m_preferredWidth,

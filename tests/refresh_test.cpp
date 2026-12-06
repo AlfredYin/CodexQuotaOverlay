@@ -1,4 +1,5 @@
 #include "services/codexappserver.h"
+#include "services/resetforecastservice.h"
 #include "viewmodels/quotaviewmodel.h"
 
 #include <QCoreApplication>
@@ -6,9 +7,13 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QHostAddress>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTimer>
 
@@ -100,6 +105,92 @@ bool waitForQuota(const QuotaViewModel &viewModel, const QString &percent)
     });
 }
 
+int verifyResetForecast()
+{
+    QTcpServer listener;
+    if (!listener.listen(QHostAddress::LocalHost))
+        return fail("Cannot listen for the forecast request.");
+    int requests = 0;
+    bool anonymousGet = false;
+    QObject::connect(&listener, &QTcpServer::newConnection, &listener, [&] {
+        auto *socket = listener.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket, request = QByteArray{}]() mutable {
+            request += socket->readAll();
+            if (!request.contains("\r\n\r\n"))
+                return;
+
+            const auto now = QDateTime::currentDateTimeUtc();
+            const auto oracle = QJsonObject{
+                {"windowStartUtc", now.addSecs(-3600).toString(Qt::ISODateWithMs)},
+                {"windowEndUtc", now.addSecs(2).toString(Qt::ISODateWithMs)},
+                {"chance24h", 44}
+            };
+            QJsonArray radar;
+            for (int i = 24; i >= 0; --i) {
+                radar.append(QJsonObject{
+                    {"postedAt", now.addSecs(-60 * i).toString(Qt::ISODateWithMs)},
+                    {"tweetText", QStringLiteral("Post %1").arg(i)},
+                    {"tweetUrl", i == 1 ? QStringLiteral("javascript:alert(1)")
+                                        : QStringLiteral("https://x.com/thsottiaux/status/%1").arg(i)}
+                });
+            }
+            radar.append(QJsonObject{{"tweetText", "Post without a timestamp"}});
+            const auto body = QJsonDocument(QJsonObject{{"data", QJsonObject{{"oracle", oracle}, {"radar", radar}}}})
+                .toJson(QJsonDocument::Compact);
+            if (++requests == 1) {
+                anonymousGet = request.startsWith("GET /api/codex/v1/status HTTP/")
+                    && !request.toLower().contains("\r\nauthorization:")
+                    && !request.toLower().contains("\r\ncookie:");
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n" + body);
+            } else {
+                socket->write("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+            socket->disconnectFromHost();
+        });
+    });
+
+    CodexAppServer server;
+    ResetForecastService forecast(QUrl(QStringLiteral("http://127.0.0.1:%1/api/codex/v1/status")
+                                            .arg(listener.serverPort())));
+    QuotaViewModel viewModel(server, forecast);
+    viewModel.refresh();
+    if (!waitForQuota(viewModel, "10%") || requests != 0)
+        return fail("Loading account quota opened the public forecast endpoint.");
+
+    const auto lastRefresh = viewModel.state().lastRefresh;
+    QStringList updates;
+    bool receivedLatestPosts = false;
+    QEventLoop loop;
+    QObject::connect(&viewModel, &QuotaViewModel::resetRadarChanged, &loop, [&] {
+        const auto &posts = viewModel.state().resetRadar;
+        if (posts && posts->size() == 20) {
+            receivedLatestPosts = posts->front().text == QStringLiteral("Post 0")
+                && posts->front().url.host() == QStringLiteral("x.com")
+                && posts->at(1).url.isEmpty()
+                && posts->back().text == QStringLiteral("Post 19");
+        }
+    });
+    QObject::connect(&viewModel, &QuotaViewModel::resetForecastChanged, &loop, [&] {
+        updates.append(viewModel.state().resetForecast);
+        if (updates.last() == QStringLiteral("预测暂不可用"))
+            loop.quit();
+    });
+    QTimer::singleShot(6000, &loop, &QEventLoop::quit);
+    viewModel.setResetForecastVisible(true);
+    loop.exec();
+    if (!anonymousGet || requests != 2 || updates.size() != 3
+        || !updates[0].contains(QStringLiteral("未来 24 小时 44%"))
+        || updates[1] != QStringLiteral("预测已过期") || updates[2] != QStringLiteral("预测暂不可用"))
+        return fail("Expected a public forecast, an expiry refresh, and a handled HTTP failure.");
+    if (!receivedLatestPosts || viewModel.state().resetRadar || viewModel.state().resetRadarLoading)
+        return fail("Expected the latest 20 posts, safe original links, and a handled radar failure.");
+    if (viewModel.state().lastRefresh != lastRefresh || viewModel.state().rows.isEmpty()
+        || viewModel.state().rows.front().percent != "10%")
+        return fail("Public forecast refresh changed the account quota or last-refresh time.");
+    return 0;
+}
+
 int verifyAccountSwitch(CodexAppServer &server, QuotaViewModel &viewModel)
 {
     bool cleared = false;
@@ -170,7 +261,8 @@ int main(int argc, char *argv[])
         return runFakeServer();
 
     const auto scenario = arguments.value(1);
-    if (scenario != "account-switch" && scenario != "quota-notifications" && scenario != "refresh-diagnostics")
+    if (scenario != "account-switch" && scenario != "quota-notifications" && scenario != "refresh-diagnostics"
+        && scenario != "reset-forecast")
         return fail("Unknown refresh test scenario.");
 
     QTemporaryDir bin(QDir::current().filePath("quota-test-XXXXXX"));
@@ -193,8 +285,12 @@ int main(int argc, char *argv[])
         qputenv("XDG_DATA_HOME", QFile::encodeName(bin.filePath("data")));
     }
 
+    if (scenario == "reset-forecast")
+        return verifyResetForecast();
+
     CodexAppServer server;
-    QuotaViewModel viewModel(server);
+    ResetForecastService forecast;
+    QuotaViewModel viewModel(server, forecast);
     viewModel.refresh();
     if (!waitForQuota(viewModel, "10%"))
         return fail("The initial fake quota could not be read.");

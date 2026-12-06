@@ -1,19 +1,49 @@
 #include "overlay.h"
 #include "quotarow.h"
 #include "ui_overlay.h"
+#include "ui_resetradardialog.h"
 #include "viewmodels/quotaviewmodel.h"
 
 #include <QApplication>
+#include <QDialog>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
 #include <QSignalBlocker>
+#include <QTextBrowser>
 #include <QWindow>
 
 #include <utility>
 
 namespace {
+void showRadarPosts(QTextBrowser &browser, const QuotaViewState &state)
+{
+    if (!state.resetRadar) {
+        browser.setPlainText(state.resetRadarLoading ? QStringLiteral("正在查询推文")
+                                                    : QStringLiteral("推文暂不可用"));
+        return;
+    }
+    if (state.resetRadar->isEmpty()) {
+        browser.setPlainText(QStringLiteral("暂无推文"));
+        return;
+    }
+
+    QString html;
+    for (const auto &post : *state.resetRadar) {
+        const auto time = post.postedAt.toLocalTime().toString("yyyy/MM/dd HH:mm");
+        auto text = post.text.toHtmlEscaped();
+        text.replace('\n', QStringLiteral("<br>"));
+        QString link;
+        if (!post.url.isEmpty()) {
+            link = QStringLiteral("　<a style=\"color:#8fc9f0;\" href=\"%1\">查看原文</a>")
+                       .arg(post.url.toString(QUrl::FullyEncoded).toHtmlEscaped());
+        }
+        html += QStringLiteral("<p><b>%1</b>%2<br>%3</p>").arg(time, link, text);
+    }
+    browser.setHtml(html);
+}
+
 bool canPositionWindow()
 {
     return !QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
@@ -107,8 +137,11 @@ Overlay::Overlay(QuotaViewModel &viewModel)
     });
     connect(m_ui->refresh, &QPushButton::clicked, &viewModel, &QuotaViewModel::refresh);
     connect(m_ui->signIn, &QPushButton::clicked, &viewModel, &QuotaViewModel::signIn);
+    connect(m_ui->showRecentPosts, &QPushButton::clicked, this, &Overlay::showResetRadar);
     connect(&viewModel, &QuotaViewModel::stateChanged, this, &Overlay::updateQuotaView);
     connect(&viewModel, &QuotaViewModel::countdownsChanged, this, &Overlay::updateCountdowns);
+    connect(&viewModel, &QuotaViewModel::resetForecastChanged, this, &Overlay::updateResetForecast);
+    updateResetForecast();
 
     m_saveGeometryTimer.setSingleShot(true);
     m_saveGeometryTimer.setInterval(300);
@@ -122,6 +155,20 @@ Overlay::Overlay(QuotaViewModel &viewModel)
 Overlay::~Overlay()
 {
     saveWindowPlacement();
+}
+
+void Overlay::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    m_viewModel.setResetForecastVisible(m_viewMode == ViewMode::Details);
+}
+
+void Overlay::hideEvent(QHideEvent *event)
+{
+    QWidget::hideEvent(event);
+    m_viewModel.setResetForecastVisible(false);
+    if (m_resetRadarDialog)
+        m_resetRadarDialog->hide();
 }
 
 void Overlay::initTray()
@@ -324,6 +371,7 @@ void Overlay::updateViewMode()
     m_ui->cardLayout->setContentsMargins(horizontalMargin, verticalMargin, horizontalMargin, verticalMargin);
     m_ui->cardLayout->setSpacing(compact ? 3 : 7);
     m_ui->windowRows->setSpacing(compact ? 4 : 7);
+    m_viewModel.setResetForecastVisible(showDetails && isVisible());
 }
 
 void Overlay::updateQuotaView()
@@ -404,4 +452,34 @@ void Overlay::updateCountdowns()
         layoutChanged = m_rows[i]->updateReset(rows[i].reset) || layoutChanged;
     if (layoutChanged)
         fitCard();
+}
+
+void Overlay::updateResetForecast()
+{
+    m_ui->resetForecast->setText(QStringLiteral("公开重置预测（TiboSay）　%1")
+                                     .arg(m_viewModel.state().resetForecast));
+    if (m_ui->resetForecast->isVisible()) {
+        fitCard();
+        keepOnScreen();
+    }
+}
+
+void Overlay::showResetRadar()
+{
+    if (!m_resetRadarDialog) {
+        m_resetRadarDialog = new QDialog(this);
+        Ui::ResetRadarDialog dialog;
+        dialog.setupUi(m_resetRadarDialog);
+        connect(dialog.closeButton, &QPushButton::clicked, m_resetRadarDialog, &QDialog::close);
+        const auto updatePosts = [this, browser = dialog.recentPosts] {
+            showRadarPosts(*browser, m_viewModel.state());
+        };
+        connect(&m_viewModel, &QuotaViewModel::resetRadarChanged, m_resetRadarDialog, updatePosts);
+        updatePosts();
+    }
+
+    m_viewModel.loadResetRadar();
+    m_resetRadarDialog->show();
+    m_resetRadarDialog->raise();
+    m_resetRadarDialog->activateWindow();
 }

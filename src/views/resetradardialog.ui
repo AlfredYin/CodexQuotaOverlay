@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ResetRadarDialog</class>
+ <widget class="QDialog" name="ResetRadarDialog">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>540</width><height>460</height></rect>
+  </property>
+  <property name="windowTitle"><string>最近 20 条推文 · TiboSay</string></property>
+  <property name="styleSheet">
+   <string notr="true">QDialog#ResetRadarDialog{background:#202123;}
+QTextBrowser#recentPosts{background:#252628;border:1px solid #414247;border-radius:5px;padding:6px;}</string>
+  </property>
+  <layout class="QVBoxLayout" name="layout">
+   <item>
+    <widget class="QTextBrowser" name="recentPosts">
+     <property name="openExternalLinks"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item alignment="Qt::AlignRight">
+    <widget class="QPushButton" name="closeButton">
+     <property name="text"><string>关闭</string></property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

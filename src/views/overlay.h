@@ -11,6 +11,7 @@
 namespace Ui {
 class Overlay;
 }
+class QDialog;
 class QuotaRowWidget;
 class QuotaViewModel;
 struct QuotaViewState;
@@ -22,6 +23,8 @@ public:
     ~Overlay() override;
 
 protected:
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
     void moveEvent(QMoveEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -39,6 +42,8 @@ private:
     void updateQuotaView();
     void updatePoolPicker(const QuotaViewState &state);
     void updateCountdowns();
+    void updateResetForecast();
+    void showResetRadar();
 
 private:
     static constexpr int CompactMinWidth = 240;
@@ -46,6 +51,7 @@ private:
     static constexpr int DefaultWidth = 280;
 
     std::unique_ptr<Ui::Overlay> m_ui;
+    QDialog *m_resetRadarDialog = nullptr;
     QuotaViewModel &m_viewModel;
     QList<QuotaRowWidget *> m_rows;
     QSettings m_settings;

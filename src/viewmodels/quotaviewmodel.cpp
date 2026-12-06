@@ -36,8 +36,8 @@ QString shortWindowTitle(int minutes)
 }
 }
 
-QuotaViewModel::QuotaViewModel(CodexAppServer &server, QObject *parent)
-    : QObject(parent), m_server(server)
+QuotaViewModel::QuotaViewModel(CodexAppServer &server, ResetForecastService &forecastService, QObject *parent)
+    : QObject(parent), m_server(server), m_forecastService(forecastService)
 {
     connect(&server, &CodexAppServer::activityChanged, this, &QuotaViewModel::publishState);
     connect(&server, &CodexAppServer::connecting, this, [this] { setStatus("正在连接 Codex"); });
@@ -57,6 +57,14 @@ QuotaViewModel::QuotaViewModel(CodexAppServer &server, QObject *parent)
         recordFailure(reason);
     });
     connect(&server, &CodexAppServer::disconnected, this, &QuotaViewModel::onDisconnected);
+    connect(&forecastService, &ResetForecastService::statusRead, this, [this](const ResetStatus &status) {
+        m_forecast = status.forecast;
+        m_forecastReceived = true;
+        updateResetForecast(QDateTime::currentDateTimeUtc());
+        m_state.resetRadar = status.radar;
+        m_state.resetRadarLoading = false;
+        emit resetRadarChanged();
+    });
     connect(&m_timer, &QTimer::timeout, this, &QuotaViewModel::tick);
     m_timer.start(1000);
     refreshPresentation();
@@ -92,6 +100,58 @@ void QuotaViewModel::selectPool(const QString &id)
     m_state.selectedPoolId = id;
     refreshPresentation();
     publishState();
+}
+
+void QuotaViewModel::setResetForecastVisible(bool visible)
+{
+    if (m_forecastVisible == visible)
+        return;
+    m_forecastVisible = visible;
+    if (visible)
+        refreshResetForecast();
+}
+
+void QuotaViewModel::loadResetRadar()
+{
+    if (m_state.resetRadar || m_state.resetRadarLoading)
+        return;
+
+    m_state.resetRadarLoading = true;
+    emit resetRadarChanged();
+    refreshResetForecast();
+}
+
+void QuotaViewModel::refreshResetForecast()
+{
+    const auto now = QDateTime::currentDateTimeUtc();
+    m_nextForecastPoll = now.addSecs(300);
+    updateResetForecast(now);
+    m_forecastService.refresh();
+}
+
+void QuotaViewModel::updateResetForecast(const QDateTime &now)
+{
+    if (!m_forecastReceived)
+        return;
+
+    QString text;
+    if (!m_forecast) {
+        text = QStringLiteral("预测暂不可用");
+    } else if (m_forecast->windowEndUtc <= now) {
+        text = QStringLiteral("预测已过期");
+    } else {
+        m_nextForecastPoll = qMin(m_nextForecastPoll, m_forecast->windowEndUtc);
+        const auto start = m_forecast->windowStartUtc.toLocalTime();
+        const auto end = m_forecast->windowEndUtc.toLocalTime();
+        const auto endFormat = start.date() == end.date() ? QStringLiteral("HH:mm") : QStringLiteral("M/d HH:mm");
+        text = QStringLiteral("%1–%2").arg(start.toString("M/d HH:mm"), end.toString(endFormat));
+        if (m_forecast->chance24h)
+            text += QStringLiteral("　未来 24 小时 %1%").arg(*m_forecast->chance24h);
+    }
+    if (m_state.resetForecast != text) {
+        m_state.resetForecast = text;
+        emit resetForecastChanged();
+    }
 }
 
 void QuotaViewModel::onAccountRead(const CodexAccount &account)
@@ -203,6 +263,8 @@ void QuotaViewModel::tick()
     }
     if (updateCountdowns(now))
         emit countdownsChanged();
+    if (m_forecastVisible && m_nextForecastPoll <= QDateTime::currentDateTimeUtc())
+        refreshResetForecast();
 }
 
 const QuotaPool *QuotaViewModel::selectedPool() const

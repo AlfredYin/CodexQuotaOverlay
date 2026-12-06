@@ -10,6 +10,10 @@ Windows 和 Linux 桌面悬浮窗，显示官方返回的额度窗口、剩余�
 
 三种视图的左下角均显示最近一次成功刷新时间。查询进行时，刷新按钮暂时不可用，底部同时显示“刷新中”和上次成功时间。诊断日志 `app-server.log` 位于应用的本地数据目录（`QStandardPaths::AppLocalDataLocation`），记录 UTC 时间、失败阶段、错误码和进程退出状态。Linux 默认路径为 `~/.local/share/LocalTools/CodexQuotaOverlay/app-server.log`。
 
+完整详情会查询 TiboSay 的公开重置预测，显示本地时区的预测范围和未来 24 小时概率。完整详情可见时每 5 分钟更新，预测窗口结束时会提前查询。当前账户的额度和倒计时以官方 App Server 为准。 [接口实测](docs/quota-reset-api-test.md)
+
+点击完整详情里的「最近 20 条推文」可查看 TiboSay 收录的最新推文和发布时间，也可以打开原文。
+
 ## 构建
 
 ### Windows

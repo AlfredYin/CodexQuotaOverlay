@@ -1,4 +1,5 @@
 #include "services/codexappserver.h"
+#include "services/resetforecastservice.h"
 #include "viewmodels/quotaviewmodel.h"
 #include "views/overlay.h"
 
@@ -18,7 +19,8 @@ int main(int argc, char *argv[])
     app.setQuitOnLastWindowClosed(!QSystemTrayIcon::isSystemTrayAvailable());
 
     CodexAppServer server;
-    QuotaViewModel viewModel(server);
+    ResetForecastService forecast;
+    QuotaViewModel viewModel(server, forecast);
     Overlay overlay(viewModel);
     overlay.show();
     QTimer::singleShot(0, &viewModel, &QuotaViewModel::refresh);

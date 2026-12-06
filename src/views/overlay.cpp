@@ -369,10 +369,10 @@ void Overlay::updateQuotaView()
     const QString refreshLabel = state.refreshInProgress ? "正在刷新额度" : "立即刷新";
     m_ui->refresh->setToolTip(refreshLabel);
     m_ui->refresh->setAccessibleName(refreshLabel);
-    const bool showLastRefresh = showDetails || state.refreshInProgress;
-    layoutChanged = showLastRefresh == m_ui->lastRefresh->isHidden() || layoutChanged;
-    m_ui->lastRefresh->setVisible(showLastRefresh);
-    m_ui->lastRefresh->setText(showDetails ? state.lastRefresh : QStringLiteral("刷新中"));
+    if (m_ui->lastRefresh->text() != state.lastRefresh) {
+        m_ui->lastRefresh->setText(state.lastRefresh);
+        layoutChanged = true;
+    }
     if (layoutChanged)
         fitCard();
 }

@@ -8,7 +8,7 @@ Windows 和 Linux 桌面悬浮窗，显示官方返回的额度窗口、剩余�
 
 程序通过标准输入输出连接官方 Codex App Server。自动刷新间隔约 60 秒，重置倒计时每秒本地刷新。服务不可用时，若本次运行已确认账户，会将上一次查询时间和额度标成“仅供参考”。账户变化时清除快照。凭据由 Codex 管理。
 
-查询进行时，刷新按钮暂时不可用，底部显示“刷新中”。展开完整详情时可查看上次成功时间。诊断日志 `app-server.log` 位于应用的本地数据目录（`QStandardPaths::AppLocalDataLocation`），记录 UTC 时间、失败阶段、错误码和进程退出状态。Linux 默认路径为 `~/.local/share/LocalTools/CodexQuotaOverlay/app-server.log`。
+三种视图的左下角均显示最近一次成功刷新时间。查询进行时，刷新按钮暂时不可用，底部同时显示“刷新中”和上次成功时间。诊断日志 `app-server.log` 位于应用的本地数据目录（`QStandardPaths::AppLocalDataLocation`），记录 UTC 时间、失败阶段、错误码和进程退出状态。Linux 默认路径为 `~/.local/share/LocalTools/CodexQuotaOverlay/app-server.log`。
 
 ## 构建
 
